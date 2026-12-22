@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.4.1";
+const VERSION = "0.4.2";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -475,9 +475,20 @@ function showCode(name, out) {
   const text = `Your driver code for ${S.company.name}: ${code} (good until ${day(out.expires_at)}). Open the Driver app, sign in, and type the code.`;
   sheet(`<h2>Code for ${esc(name)}</h2><p class="sub">Give this to ${esc(name.split(" ")[0])}. It works once, until ${esc(day(out.expires_at))}. You will not see it again.</p>
     <div class="code-box"><b>${esc(pretty)}</b></div>
-    <div class="btn-row" style="margin-top:14px"><button class="btn btn-s" id="cpBtn" type="button">Copy</button>${navigator.share ? `<button class="btn btn-s" id="shBtn" type="button">Share</button>` : ""}</div>
+    <div class="btn-row" style="margin-top:14px"><button class="btn btn-s" id="cpBtn" type="button">Copy code</button><button class="btn btn-s" id="cpMsg" type="button">Copy message</button></div>
+    ${navigator.share ? `<button class="btn btn-s btn-block" id="shBtn" type="button" style="margin-top:8px">Share message</button>` : ""}
+    <p class="hint" style="margin-top:8px">"Copy code" copies only ${esc(code)}. "Copy message" copies the code with sign-in steps.</p>
     <button class="btn btn-go btn-block" id="okBtn" type="button" style="margin-top:12px">Done</button>`);
-  $("cpBtn").onclick = () => navigator.clipboard.writeText(text).then(() => toast("Copied."), () => toast("Could not copy. Write it down instead."));
+  const copy = (t, done) => {
+    const ok = () => toast(done), fallback = () => {
+      const ta = document.createElement("textarea"); ta.value = t; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); let good = false; try { good = document.execCommand("copy"); } catch (e) {} ta.remove();
+      good ? ok() : toast("Could not copy. Write it down instead.");
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(ok, fallback); else fallback();
+  };
+  $("cpBtn").onclick = () => copy(code, "Code copied: " + code);
+  $("cpMsg").onclick = () => copy(text, "Message with code copied.");
   const sh = $("shBtn"); if (sh) sh.onclick = () => navigator.share({ text }).catch(() => {});
   $("okBtn").onclick = closeSheet;
 }

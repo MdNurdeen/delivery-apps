@@ -2,7 +2,7 @@
    deliver with proof, and see what the company owes. The customer's phone
    number never reaches this app. */
 "use strict";
-const VERSION = "0.4.1";
+const VERSION = "0.4.2";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -415,7 +415,8 @@ function bindJoin() {
   $("outBtn").onclick = () => { D.signOut(); S.notDriver = false; render(); };
   $("joinForm").onsubmit = async (e) => {
     e.preventDefault();
-    const code = $("joinCode").value.replace(/[\s-]/g, "").toUpperCase();
+    const raw = $("joinCode").value, inMsg = raw.match(/:\s*([0-9A-Fa-f][0-9A-Fa-f\s-]{7,})\s*\(/);
+    const code = (inMsg ? inMsg[1] : raw).replace(/[\s-]/g, "").toUpperCase();
     if (code.length < 8) { $("joinErr").innerHTML = `<p class="err">Type the code from your dispatcher.</p>`; return; }
     try { const r = await D.rpc("driver_join", { p_code: code }); try { localStorage.setItem(JOINED, JSON.stringify({ company: r.company, email: D.email() })); } catch (er) {}
       toast("Welcome to " + r.company + "."); await refresh(); }
