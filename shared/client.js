@@ -16,10 +16,10 @@
   const getSession = () => { try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch (e) { return null; } };
   const setSession = (s) => { try { s ? localStorage.setItem(SESSION_KEY, JSON.stringify(s)) : localStorage.removeItem(SESSION_KEY); } catch (e) {} };
   let refreshing = null;
-  async function token() {
+  async function token(force) {
     let s = getSession();
     if (!s) return null;
-    if (s.expires_at && s.expires_at * 1000 < Date.now() + 60000 && s.refresh_token) {
+    if (s.refresh_token && (force || (s.expires_at && s.expires_at * 1000 < Date.now() + 60000))) {
       refreshing = refreshing || (async () => {
         try {
           const r = await fetch(CONFIG.url + "/auth/v1/token?grant_type=refresh_token", {
@@ -52,15 +52,17 @@
     return "That did not work. Try again in a moment.";
   }
 
-  async function request(path, opts, auth) {
+  async function request(path, opts, auth, retried) {
     if (!CONFIG.key) throw new Error("This app is not connected to its server yet.");
-    const t = auth === false ? null : await token();
+    const t = auth === false ? null : await token(retried === "force");
     const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 15000);
     try {
       const r = await fetch(CONFIG.url + path, Object.assign({}, opts, { signal: ctrl.signal,
         headers: Object.assign({ apikey: CONFIG.key, Authorization: "Bearer " + (t || CONFIG.key), "Content-Type": "application/json" }, opts.headers || {}) }));
       const text = await r.text(); let data = null;
       try { data = text ? JSON.parse(text) : null; } catch (e) {}
+      /* A phone clock that is a little off can make the server reject a sign-in the app still thinks is fresh: refresh once and try again. */
+      if (r.status === 401 && t && !retried && /jwt|expired/i.test(text)) { clearTimeout(timer); return request(path, opts, auth, "force"); }
       if (!r.ok) throw new Error(plain((data && (data.message || data.msg || data.error_description || data.error)) || "Server error " + r.status));
       return data;
     } catch (e) {
