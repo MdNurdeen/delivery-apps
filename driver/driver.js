@@ -2,7 +2,7 @@
    deliver with proof, and see what the company owes. The customer's phone
    number never reaches this app. */
 "use strict";
-const VERSION = "0.1.2";
+const VERSION = "0.1.3";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -10,7 +10,7 @@ const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: fals
 
 /* ---------- data ---------- */
 async function loadMe() {
-  try { S.me = await D.rpc("driver_me"); S.notDriver = false; S.loadError = ""; }
+  try { S.me = await D.rpc("driver_me"); S.notDriver = false; S.loadError = ""; S.newCode = false; try { localStorage.removeItem(JOINED); } catch (e) {} }
   catch (e) { if (/active driver|cannot do that/i.test(e.message)) { S.notDriver = true; S.me = null; } else S.loadError = e.message; }
 }
 async function loadJobs() {
@@ -135,6 +135,19 @@ function moneyView() {
         ${p.status === "recorded" ? `<span class="row"><button class="btn btn-s" data-pay-no="${esc(p.id)}" type="button">Not received</button><button class="btn btn-ok" data-pay-yes="${esc(p.id)}" type="button">Got it</button></span>`
           : `<span class="badge ${p.status === "confirmed" ? "green" : "red"}">${p.status === "confirmed" ? "Confirmed" : "Not received"}</span>`}</li>`).join("") || `<li class="empty">No payments recorded yet.</li>`}</ul></div>`;
 }
+const JOINED = "delivery-driver-joined";
+function joinedPending() {
+  try { const j = JSON.parse(localStorage.getItem(JOINED) || "null"); return j && j.email === D.email() ? j : null; } catch (e) { return null; }
+}
+function waitingView(j) {
+  return `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("car")}</span>Driver</div>
+    <h1>You have joined ${esc(j.company)}</h1>
+    <p class="sub" style="margin-top:8px">${esc(j.company)} is still waiting for approval. You can go online and get jobs as soon as they are approved.</p>
+    <button class="btn btn-go btn-big btn-block" id="againBtn" type="button" style="margin-top:20px">Check again</button>
+    <button class="btn btn-s btn-block" id="codeBtn" type="button" style="margin-top:12px">I have a different code</button>
+    <button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:12px">Sign out (${esc(D.email())})</button>
+    <p class="version">Driver · v${VERSION}</p></div>`;
+}
 function joinView() {
   return `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("car")}</span>Driver</div>
     <h1>Join your delivery company</h1>
@@ -149,6 +162,13 @@ function joinView() {
 function render() {
   const r = $("root");
   if (!D.signedIn()) { r.innerHTML = authHtml("Driver sign in", "Sign in to see your jobs.", S.authMode, S.error, S.notice); bindAuth(S, render, refresh); return; }
+  if (S.notDriver && joinedPending() && !S.newCode) {
+    r.innerHTML = waitingView(joinedPending());
+    $("againBtn").onclick = async () => { await refresh(); if (S.notDriver) toast("Still waiting for approval."); };
+    $("codeBtn").onclick = () => { S.newCode = true; render(); };
+    $("outBtn").onclick = () => { D.signOut(); S.notDriver = false; render(); };
+    return;
+  }
   if (S.notDriver) { r.innerHTML = joinView(); bindJoin(); return; }
   if (!S.me) { r.innerHTML = `<div class="wrap"><p class="empty">${S.loadError ? esc(S.loadError) : "Loading…"}</p>${S.loadError ? `<button class="btn btn-s btn-block" id="retryBtn" type="button">Try again</button>` : ""}</div>`;
     const rb = $("retryBtn"); if (rb) rb.onclick = refresh; return; }
@@ -208,7 +228,8 @@ function bindJoin() {
     e.preventDefault();
     const code = $("joinCode").value.replace(/[\s-]/g, "").toUpperCase();
     if (code.length < 8) { $("joinErr").innerHTML = `<p class="err">Type the code from your dispatcher.</p>`; return; }
-    try { const r = await D.rpc("driver_join", { p_code: code }); toast("Welcome to " + r.company + "."); await refresh(); }
+    try { const r = await D.rpc("driver_join", { p_code: code }); try { localStorage.setItem(JOINED, JSON.stringify({ company: r.company, email: D.email() })); } catch (er) {}
+      toast("Welcome to " + r.company + "."); await refresh(); }
     catch (err) { $("joinErr").innerHTML = `<div class="note note-err" role="alert">${esc(err.message)}</div>`; }
   };
 }
