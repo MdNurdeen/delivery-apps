@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.4.14";
+const VERSION = "0.4.15";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, phoneTxt, plural } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -390,6 +390,9 @@ async function jobSheet(id) {
     <div class="kv"><span>Counter code</span><span><b>${esc(j.handoff_code || "")}</b></span></div>
     <div class="kv"><span>Ready</span><span>${j.ready_at ? esc(clock(j.ready_at)) : "Not set"}${j.eta_pickup_at ? `<br><span class="hint">Pickup about ${esc(clock(j.eta_pickup_at))}</span>` : ""}</span></div>
     <div class="kv"><span>Price</span><span>${money(j.price_cents)}${j.tip_cents ? ` + ${money(j.tip_cents)} tip` : ""}</span></div>
+    ${j.cut_cents != null ? `<div class="kv"><span>You keep</span><span>${money(j.cut_cents)}</span></div>
+    <div class="kv"><span>Driver gets</span><span>${money(j.driver_pay_cents != null ? j.driver_pay_cents : Math.max(0, j.price_cents - j.cut_cents) + (j.tip_cents || 0))}${j.tip_cents ? `<br><span class="hint">includes the ${money(j.tip_cents)} tip</span>` : ""}</span></div>
+    <p class="hint">Your cut is set in Settings and fixed when the order arrives.</p>` : ""}
     ${j.proof ? `<h3 style="margin-top:18px">Proof</h3><p class="hint">${j.proof.kind === "door" ? "Left at the door" : "Handed to the customer"}${j.proof.distance_m != null ? ` · ${j.proof.distance_m} m from the address` : ""}</p>
       ${j.proof.note ? `<p class="note">${esc(j.proof.note)}</p>` : ""}<div id="proofImg"></div>` : ""}
     <h3 style="margin-top:18px">Timeline</h3><ul class="timeline">${(j.events || []).map((e) => `<li><span>${esc(clock(e.at))}</span><span>${esc(ev[e.event] || e.event.replace(/_/g, " "))}</span></li>`).join("")}</ul>

@@ -1,6 +1,6 @@
 /* Delivery admin — Noor approves, rejects and suspends delivery companies. */
 "use strict";
-const VERSION = "0.4.14";
+const VERSION = "0.4.15";
 const D = window.Delivery, { esc, money, day, icon, toast, sheet, closeSheet, authHtml, bindAuth, phoneTxt, plural } = window.DUI;
 const S = { authMode: "signin", error: "", notice: "", tab: "overview", ov: null, ovError: "", list: null, loadError: "", notAdmin: false, busy: "" };
 const $ = (id) => document.getElementById(id);
@@ -37,7 +37,9 @@ function bindJobRows(companyName) {
       <div class="kv"><span>Restaurant</span><span>${esc(j.restaurant || "")}</span></div>
       <div class="kv"><span>Delivery company</span><span>${esc(co)}</span></div>
       <div class="kv"><span>Driver</span><span>${esc(j.driver || "None yet")}</span></div>
-      <div class="kv"><span>Price</span><span>${money(j.price_cents || 0)}</span></div>
+      <div class="kv"><span>Price</span><span>${money(j.price_cents || 0)}${j.tip_cents ? ` + ${money(j.tip_cents)} tip` : ""}</span></div>
+      ${j.cut_cents != null ? `<div class="kv"><span>Company keeps</span><span>${money(j.cut_cents)}</span></div>
+      <div class="kv"><span>Driver gets</span><span>${money(j.pay_cents || 0)}${j.tip_cents ? `<br><span class="hint">includes the ${money(j.tip_cents)} tip</span>` : ""}</span></div>` : ""}
       <div class="kv"><span>Sent</span><span>${esc(when)}</span></div>
       ${c ? `<button class="btn btn-s btn-block" id="jobCo" type="button" style="margin-top:14px">Open ${esc(co)}</button>` : ""}`);
     const jc = $("jobCo"); if (jc) jc.onclick = () => detailSheet(c.id);
