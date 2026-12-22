@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.4.3";
+const VERSION = "0.4.4";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -51,22 +51,24 @@ async function loadSuggestions() {
   S.suggest = next;
   // a short sound when a new job needs a driver
   const ids = new Set(open.map((j) => j.id));
-  if (S.seenJobs && [...ids].some((id) => !S.seenJobs.has(id))) chime();
+  if (S.seenJobs && [...ids].some((id) => !S.seenJobs.has(id))) { chime(); notifyJob("New delivery job on the board."); }
   S.seenJobs = ids;
 }
 let audio = null;
 function armAudio() { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (e) {} }
-["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, () => { armAudio(); setTimeout(soundGate, 60); }, { passive: true }));
+["pointerdown", "touchend", "keydown"].forEach((ev) => document.addEventListener(ev, () => { armAudio(); askNotify(); }, { passive: true }));
 /* Phones and browsers allow sound only after a tap; ask for one while the board is open and sound is blocked. */
-function soundGate() {
-  let bar = document.getElementById("soundGate");
-  const blocked = D.signedIn() && S.cid && approved() && (!audio || audio.state !== "running");
-  if (!blocked) { if (bar) bar.remove(); return; }
-  if (bar || !gateReady) return;
-  bar = document.createElement("button"); bar.id = "soundGate"; bar.type = "button"; bar.className = "sound-gate";
-  bar.innerHTML = icon("bell") + "<span>Tap here to turn on the new-job sound</span>";
-  bar.onclick = () => { armAudio(); setTimeout(() => { soundGate(); if (audio && audio.state === "running") { toast("Job sound is on."); chime(); } }, 120); };
-  document.body.appendChild(bar);
+/* No sound bar: the first tap anywhere turns sound on. If it is still locked (or the app is in the background), a phone notification rings instead. */
+function soundGate() { const b = document.getElementById("soundGate"); if (b) b.remove(); }
+let notifyAsked = false;
+function askNotify() {
+  if (notifyAsked || !("Notification" in window) || Notification.permission !== "default" || !D.signedIn()) return;
+  notifyAsked = true; try { Notification.requestPermission(); } catch (e) {}
+}
+function notifyJob(line) {
+  if (!(document.hidden || !audio || audio.state !== "running")) return;
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  try { new Notification("Dispatch", { body: line, tag: "dispatch-job", icon: "icon-192.png" }); } catch (e) {}
 }
 /* Try sound straight away: installed apps and browsers that know this site allow it without a tap.
    Otherwise the first tap anywhere turns it on quietly; the bar only shows if no tap comes within a few seconds. */

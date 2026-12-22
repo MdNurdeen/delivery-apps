@@ -2,7 +2,7 @@
    deliver with proof, and see what the company owes. The customer's phone
    number never reaches this app. */
 "use strict";
-const VERSION = "0.4.3";
+const VERSION = "0.4.4";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -40,18 +40,10 @@ let known = null, actx = null, ringTimer = null;
 function armSound() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) {}
 }
-["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, () => { armSound(); setTimeout(soundGate, 60); }, { passive: true }));
+["pointerdown", "touchend", "keydown"].forEach((ev) => document.addEventListener(ev, armSound, { passive: true }));
 /* Phones allow sound only after a tap and mute it again in the background, so ask for a tap whenever it is blocked. */
-function soundGate() {
-  let bar = document.getElementById("soundGate");
-  const blocked = S.me && S.me.online && (!actx || actx.state !== "running");
-  if (!blocked) { if (bar) bar.remove(); return; }
-  if (bar || !gateReady) return;
-  bar = document.createElement("button"); bar.id = "soundGate"; bar.type = "button"; bar.className = "sound-gate";
-  bar.innerHTML = icon("bell") + "<span>Tap here to turn on the new-job sound</span>";
-  bar.onclick = () => { armSound(); setTimeout(() => { soundGate(); if (actx && actx.state === "running") toast("Job sound is on."); }, 120); };
-  document.body.appendChild(bar);
-}
+/* No sound bar: the first tap anywhere turns sound on (like Roadmate). If sound is still locked, a phone notification rings instead. */
+function soundGate() { const b = document.getElementById("soundGate"); if (b) b.remove(); }
 /* Try sound straight away: installed apps and browsers that know this site allow it without a tap.
    Otherwise the first tap anywhere turns it on quietly; the bar only shows if no tap comes within a few seconds. */
 armSound();
@@ -83,7 +75,7 @@ function noticeNew() {
       const o = offers.find((x) => fresh.includes("o" + x.id)), j = q.find((x) => fresh.includes("j" + x.id));
       const line = o ? "New offer: " + ((o.pickup || {}).name || "a delivery") : "New job: " + ((j && (j.pickup || {}).name) || "a delivery");
       ringOnce(); toast(line);
-      if (document.hidden && "Notification" in window && Notification.permission === "granted" && navigator.serviceWorker) {
+      if ((document.hidden || !actx || actx.state !== "running") && "Notification" in window && Notification.permission === "granted" && navigator.serviceWorker) {
         navigator.serviceWorker.ready.then((r) => r.showNotification("Driver", { body: line, tag: "job", renotify: true, icon: "icon-192.png" })).catch(() => {});
       }
     }
