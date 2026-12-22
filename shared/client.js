@@ -299,5 +299,18 @@
     blue: ["#1c64e0", "#ffffff", "Blue", "#62a0ff"], teal: ["#0b7a80", "#ffffff", "Teal", "#35c0c6"], green: ["#187a3c", "#ffffff", "Green", "#46c479"], brown: ["#86562a", "#ffffff", "Brown", "#d39a5f"] };
   const colourOf = (k) => COLOURS[k] || COLOURS.yellow;
   const coBadge = (name, k, cls) => { const c = colourOf(k); return `<span class="cob ${cls || ""}" style="background:${c[0]};color:${c[1]}" aria-hidden="true">${esc((String(name || "").trim()[0] || "?").toUpperCase())}</span>`; };
-  global.DUI = { COLOURS, colourOf, coBadge, ICONS, esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, recoveryScreen, canMap, phoneTxt, plural };
+  /* Everything that is yellow by default follows the company: buttons, tips, pale labels, the customer's chat. The last colour is remembered
+     on this device under `key`, so the app opens in it and never flashes yellow; pass no colour (undefined) to use that one. */
+  const mixHex = (a, b, n) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * n + parseInt(b.slice(i, i + 2), 16) * (1 - n)).toString(16).padStart(2, "0")).join("");
+  let themed = "";
+  function themeCo(k, key) {
+    try { if (k === undefined) k = localStorage.getItem(key); else localStorage.setItem(key, k); } catch (e) {}
+    if (!COLOURS[k]) k = "yellow"; if (themed === k) return false; themed = k;
+    const c = COLOURS[k], dk = matchMedia("(prefers-color-scheme: dark)").matches, gr = k === "green" || k === "teal", set = (n, v) => document.documentElement.style.setProperty(n, v);
+    /* green already means "good" and "free", so a green or teal company gets grey tips, a dark "You" and a slate dispatch chat */
+    const wash = k === "yellow" ? (dk ? ["#3a2d10", "#ffd27a"] : ["#fff1d1", "#6b4700"]) : gr ? (dk ? ["#2b3341", "#d3d9e3"] : ["#e2e6ec", "#3a4353"]) : dk ? [mixHex(c[0], "#0f131b", .28), mixHex(c[3], "#ffffff", .55)] : [mixHex(c[0], "#ffffff", .14), mixHex(c[0], "#000000", .7)];
+    [["--co", c[0]], ["--onco", c[1]], ["--amber", c[0]], ["--on-amber", c[1]], ["--onamber", c[1]], ["--wash", wash[0]], ["--washt", wash[1]], ["--amber-wash", wash[0]], ["--amber-text", wash[1]], ["--me", gr ? "#0d121b" : c[0]], ["--disp", gr ? "#4a5568" : "#0e6b41"]].forEach(([n, v]) => set(n, v));
+    return true;
+  }
+  global.DUI = { themeCo, COLOURS, colourOf, coBadge, ICONS, esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, recoveryScreen, canMap, phoneTxt, plural };
 })(window);
