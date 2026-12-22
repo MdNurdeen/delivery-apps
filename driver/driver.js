@@ -2,7 +2,7 @@
    deliver with proof, and see what the company owes. The customer's phone
    number never reaches this app. */
 "use strict";
-const VERSION = "0.4.6";
+const VERSION = "0.4.7";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -68,7 +68,7 @@ function stopRing() { clearInterval(ringTimer); ringTimer = null; }
 function noticeNew() {
   const q = (S.jobs && S.jobs.queue) || [], offers = (S.jobs && S.jobs.offers) || [];
   const now = new Set([...q.map((j) => "j" + j.id), ...offers.map((o) => "o" + o.id)]);
-  const unseen = q.some((j) => !j.seen) || offers.length > 0;
+  const unseen = q.some((j) => !j.seen && (j.status === "assigned" || j.status === "offering")) || offers.length > 0;
   if (known && S.me && S.me.online) {
     const fresh = [...now].filter((k) => !known.has(k));
     if (fresh.length) {
@@ -129,7 +129,7 @@ function currentJob(j) {
   const p = j.pickup || {}, d = j.dropoff || {};
   const toCustomer = j.status === "picked_up";
   let body = "";
-  if (!j.seen) {
+  if (!j.seen && j.status === "assigned") {
     body = `<p class="step-label">New job</p>
       <div class="place"><b>${esc(p.name)}</b><span>${esc(p.address || "")}</span></div>
       ${j.ready_at ? `<p class="hint" style="margin-top:6px">${esc(readyLine(j))}</p>` : ""}
