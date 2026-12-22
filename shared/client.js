@@ -185,6 +185,8 @@
     let el = document.getElementById("toast");
     if (!el) { el = document.createElement("div"); el.id = "toast"; el.className = "toast"; el.setAttribute("role", "status"); document.body.appendChild(el); }
     el.textContent = msg; el.classList.add("show"); clearTimeout(toastTimer);
+    /* A message belongs to the screen it was said on (Muse #7: an error followed the user to the next page). */
+    if (!toast.bound) { toast.bound = true; addEventListener("hashchange", () => el.classList.remove("show")); document.addEventListener("click", (e) => { if (e.target.closest("[data-view]")) el.classList.remove("show"); }, true); }
     toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
   }
   function sheet(html, onClose) {

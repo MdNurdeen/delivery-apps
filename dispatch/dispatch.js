@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.4.13";
+const VERSION = "0.4.14";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, phoneTxt, plural } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -640,9 +640,15 @@ function bindSettings() {
       .find(([k]) => p[k] == null || Number.isNaN(p[k]) || p[k] < 0);
     if (bad) { $("sErr").innerHTML = `<p class="err">Check the ${bad[1]}.</p>`; return; }
     if (cut === "percent" && cutV > 10000) { $("sErr").innerHTML = `<p class="err">Your cut cannot be more than 100%.</p>`; return; }
+    /* Said plainly instead of keeping the old number without a word (Muse #7: 0 saved as "Settings saved"). */
+    if ($("sMq")) {
+      const mq = v("sMq"), ld = v("sLead");
+      if (!/^\d+$/.test(mq) || +mq < 1 || +mq > 10) { $("sErr").innerHTML = `<p class="err">Most jobs per driver must be a whole number from 1 to 10.</p>`; $("sMq").focus(); return; }
+      if (!/^\d+$/.test(ld) || +ld > 120) { $("sErr").innerHTML = `<p class="err">Minutes before ready must be a whole number from 0 to 120.</p>`; $("sLead").focus(); return; }
+    }
     try {
       S.company = await D.rpc("company_update", { p_company: S.cid, p });
-      if ($("sMq")) await D.rpc("company_set_dispatch", { p_company: S.cid, p_max_queue: parseInt(v("sMq"), 10) || null, p_lead_minutes: parseInt(v("sLead"), 10) });
+      if ($("sMq")) await D.rpc("company_set_dispatch", { p_company: S.cid, p_max_queue: parseInt(v("sMq"), 10), p_lead_minutes: parseInt(v("sLead"), 10) });
       $("sErr").innerHTML = ""; toast("Settings saved."); await loadCompany(); render();
     } catch (e) { $("sErr").innerHTML = `<div class="note note-err" role="alert">${esc(e.message)}</div>`; }
   };
