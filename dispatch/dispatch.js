@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.2.1";
+const VERSION = "0.3.0";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -55,12 +55,28 @@ async function loadSuggestions() {
   S.seenJobs = ids;
 }
 let audio = null;
+function armAudio() { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (e) {} }
+["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, () => { armAudio(); setTimeout(soundGate, 60); }, { passive: true }));
+/* Phones and browsers allow sound only after a tap; ask for one while the board is open and sound is blocked. */
+function soundGate() {
+  let bar = document.getElementById("soundGate");
+  const blocked = D.signedIn() && S.cid && approved() && (!audio || audio.state !== "running");
+  if (!blocked) { if (bar) bar.remove(); return; }
+  if (bar) return;
+  bar = document.createElement("button"); bar.id = "soundGate"; bar.type = "button"; bar.className = "sound-gate";
+  bar.innerHTML = icon("bell") + "<span>Tap here to turn on the new-job sound</span>";
+  bar.onclick = () => { armAudio(); setTimeout(() => { soundGate(); if (audio && audio.state === "running") { toast("Job sound is on."); chime(); } }, 120); };
+  document.body.appendChild(bar);
+}
+setInterval(soundGate, 2000);
+document.addEventListener("visibilitychange", () => setTimeout(soundGate, 300));
 function chime() {
   try {
-    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (navigator.vibrate) navigator.vibrate([300, 120, 300]);
+    armAudio(); if (!audio) return;
     [0, 0.18].forEach((t) => { const o = audio.createOscillator(), g = audio.createGain();
       o.frequency.value = 880; g.gain.setValueAtTime(0.0001, audio.currentTime + t);
-      g.gain.exponentialRampToValueAtTime(0.2, audio.currentTime + t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + t + 0.16);
+      g.gain.exponentialRampToValueAtTime(0.45, audio.currentTime + t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + t + 0.16);
       o.connect(g).connect(audio.destination); o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.17); });
   } catch (e) {}
 }

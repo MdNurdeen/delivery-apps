@@ -2,7 +2,7 @@
    deliver with proof, and see what the company owes. The customer's phone
    number never reaches this app. */
 "use strict";
-const VERSION = "0.2.1";
+const VERSION = "0.3.0";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -22,9 +22,68 @@ async function loadMoney() {
 async function refresh() {
   if (!D.signedIn()) return render();
   await loadMe();
-  if (S.me) { await loadJobs(); if (S.tab === "money") await loadMoney(); }
+  if (S.me) { await loadJobs(); if (S.tab === "money") await loadMoney(); noticeNew(); }
   if (S.me && S.me.online) startTracking(); else stopTracking();
   if (!sheetOpen()) render();
+}
+
+/* ---------- new-job alerts: sound, vibration, banner, phone notification ---------- */
+let known = null, actx = null, ringTimer = null;
+function armSound() {
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) {}
+}
+["pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, () => { armSound(); setTimeout(soundGate, 60); }, { passive: true }));
+/* Phones allow sound only after a tap and mute it again in the background, so ask for a tap whenever it is blocked. */
+function soundGate() {
+  let bar = document.getElementById("soundGate");
+  const blocked = S.me && S.me.online && (!actx || actx.state !== "running");
+  if (!blocked) { if (bar) bar.remove(); return; }
+  if (bar) return;
+  bar = document.createElement("button"); bar.id = "soundGate"; bar.type = "button"; bar.className = "sound-gate";
+  bar.innerHTML = icon("bell") + "<span>Tap here to turn on the new-job sound</span>";
+  bar.onclick = () => { armSound(); setTimeout(() => { soundGate(); if (actx && actx.state === "running") toast("Job sound is on."); }, 120); };
+  document.body.appendChild(bar);
+}
+setInterval(soundGate, 2000);
+document.addEventListener("visibilitychange", () => setTimeout(soundGate, 300));
+function ringOnce() {
+  try { if (navigator.vibrate) navigator.vibrate([350, 150, 350, 150, 350]); } catch (e) {}
+  if (!actx) return;
+  try {
+    if (actx.state === "suspended") actx.resume();
+    const t = actx.currentTime;
+    [[988, 0], [1319, 0.18], [1760, 0.36], [988, 0.9], [1319, 1.08], [1760, 1.26]].forEach(([f, at]) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = "triangle"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(0.5, t + at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.3);
+      o.connect(g).connect(actx.destination); o.start(t + at); o.stop(t + at + 0.32);
+    });
+  } catch (e) {}
+}
+function stopRing() { clearInterval(ringTimer); ringTimer = null; }
+function noticeNew() {
+  const q = (S.jobs && S.jobs.queue) || [], offers = (S.jobs && S.jobs.offers) || [];
+  const now = new Set([...q.map((j) => "j" + j.id), ...offers.map((o) => "o" + o.id)]);
+  const unseen = q.some((j) => !j.seen) || offers.length > 0;
+  if (known && S.me && S.me.online) {
+    const fresh = [...now].filter((k) => !known.has(k));
+    if (fresh.length) {
+      const o = offers.find((x) => fresh.includes("o" + x.id)), j = q.find((x) => fresh.includes("j" + x.id));
+      const line = o ? "New offer: " + ((o.pickup || {}).name || "a delivery") : "New job: " + ((j && (j.pickup || {}).name) || "a delivery");
+      ringOnce(); toast(line);
+      if (document.hidden && "Notification" in window && Notification.permission === "granted" && navigator.serviceWorker) {
+        navigator.serviceWorker.ready.then((r) => r.showNotification("Driver", { body: line, tag: "job", renotify: true, icon: "icon-192.png" })).catch(() => {});
+      }
+    }
+  }
+  /* Keep ringing every 20 s until the driver taps Got it or answers the offer. */
+  if (S.me && S.me.online && unseen) { if (!ringTimer) ringTimer = setInterval(() => { if (!document.hidden) ringOnce(); }, 20000); }
+  else stopRing();
+  known = now;
+}
+async function askNotify() {
+  if (!("Notification" in window) || Notification.permission !== "default") return;
+  try { await Notification.requestPermission(); } catch (e) {}
 }
 
 /* ---------- location while online ---------- */
@@ -268,12 +327,16 @@ function bind() {
         ${installPrompt ? "Tap Install below." : ios ? "In Safari, tap the Share button, then Add to Home Screen." : "Open your browser menu, then tap Install app or Add to Home screen."}
         It then opens full screen, like any other app.</div>
         ${installPrompt ? `<button class="btn btn-go btn-block" id="instBtn" type="button" style="margin-top:10px">Install</button>` : ""}`}
+      <button class="btn btn-s btn-block" id="soundBtn" type="button" style="margin-top:16px">${icon("bell")}Test the new-job sound</button>
+      <p class="hint" style="margin-top:8px">Keep this app open on screen while you are online. Phones pause web apps in the background, so a job can only ring while Driver is open.</p>
       <button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:16px">Sign out</button>`);
+    $("soundBtn").onclick = () => { armSound(); askNotify(); ringOnce(); };
     const ib = $("instBtn"); if (ib) ib.onclick = async () => { closeSheet(); installPrompt.prompt(); await installPrompt.userChoice.catch(() => {}); installPrompt = null; };
     $("outBtn").onclick = () => { if (S.me.online) { toast("Go offline before signing out."); return; } closeSheet(); stopTracking(); D.signOut(); S.me = null; render(); };
   };
   const on = $("onlineBtn");
   if (on) on.onclick = () => act(async () => {
+    armSound(); askNotify();
     const here = await hereOnce();
     if (!here) throw new Error("Allow location so dispatch can see where you are, then try again.");
     S.pos = here;

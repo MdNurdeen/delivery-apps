@@ -67,3 +67,6 @@
   .dsheet { border-radius: 22px; max-height: calc(100vh - 180px); }
   .dtop { right: auto; width: 420px; }
 }
+.sound-gate { position: fixed; z-index: 20; left: 12px; right: 12px; top: calc(68px + env(safe-area-inset-top)); display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 10px 16px; border-radius: 14px; background: #d63333; color: #fff; font-weight: 700; font-size: 1rem; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+.sound-gate .i { width: 22px; height: 22px; flex: none; }
+@media (min-width: 760px) { .sound-gate { right: auto; width: 420px; } }
