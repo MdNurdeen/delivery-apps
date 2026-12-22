@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -95,6 +95,7 @@ function render() {
   const views = { board: boardHtml, drivers: driversHtml, restaurants: linksHtml, money: moneyHtml, settings: settingsHtml, areas: areasHtml };
   if (boardMapEl && boardMapEl.parentNode) boardMapEl.parentNode.removeChild(boardMapEl);
   if (areaMap && S.view !== "areas") { areaMap.destroy(); areaMap = null; }
+  if (regMap && S.cid) { regMap.destroy(); regMap = null; }
   r.innerHTML = shell((views[S.view] || boardHtml)());
   bindShell();
   ({ board: bindBoard, drivers: bindDrivers, restaurants: bindLinks, money: bindMoney, settings: bindSettings, areas: bindAreas }[S.view] || (() => {}))();
@@ -111,45 +112,139 @@ function accountSheet() {
     <button class="btn btn-s btn-block" id="newCoBtn" type="button" style="margin-top:14px">Register another company</button>
     <button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:10px">Sign out</button>`);
   document.querySelectorAll("[data-co]").forEach((b) => b.onclick = async () => { closeSheet(); S.cid = b.dataset.co; S.board = S.drivers = S.links = S.balances = null; await loadCompany(); S.view = "board"; refresh(); });
-  $("newCoBtn").onclick = () => { closeSheet(); S.cid = null; render(); };
+  $("newCoBtn").onclick = () => { closeSheet(); S.cid = null; S.draft = null; render(); };
   $("outBtn").onclick = () => { closeSheet(); D.signOut(); Object.assign(S, { companies: null, cid: null, company: null, board: null }); render(); };
 }
 
-/* ---------- sign-up ---------- */
+/* ---------- sign-up: a few steps, nothing is sent until "Send for approval" ---------- */
+const LS_DRAFT = "delivery-dispatch-draft-v1";
+const STEPS = ["Company", "Areas", "Prices", "Drivers", "Review"];
+function draft() {
+  if (!S.draft) {
+    let d = null; try { d = JSON.parse(localStorage.getItem(LS_DRAFT) || "null"); } catch (e) {}
+    S.draft = Object.assign({ step: 0, name: "", contact: "", email: D.email(), phone: "", areas: [],
+      base: "5.00", km: "3", perkm: "1.00", cut: "fixed", cutv: "1.50", mode: "direct", drivers: [] }, d || {});
+  }
+  return S.draft;
+}
+const saveDraft = () => { try { localStorage.setItem(LS_DRAFT, JSON.stringify(S.draft)); } catch (e) {} };
+let regMap = null;
 function signupHtml() {
+  const d = draft(), st = d.step;
+  const f = (id, label, val, extra) => `<div class="field"><label for="${id}">${label}</label><input id="${id}" type="text" value="${esc(val)}" ${extra || ""}></div>`;
+  const body = [
+    () => `<h1>Your company</h1><p class="sub">We check every company before it gets jobs. Set everything up first, then send it for approval at the end.</p>
+      ${f("rName", "Company name", d.name, 'maxlength="80" autocomplete="organization"')}${f("rContact", "Your name", d.contact, 'maxlength="80" autocomplete="name"')}
+      <div class="grid2">${f("rEmail", "Email", d.email, 'type="email" autocomplete="email"')}${f("rPhone", "Phone", d.phone, 'type="tel" autocomplete="tel"')}</div>
+      <p class="hint" style="margin-top:6px">Your drivers see this phone number as "Call dispatch".</p>`,
+    () => `<h1>Where you deliver</h1><p class="sub" id="regHint">Tap a postal area to serve it. Tap it again to stop.</p>
+      <div id="regMap" style="margin-top:12px"></div>
+      <div class="radius" id="regRadius" hidden><span class="label">Or turn on every area within</span>${[3, 5, 10, 15, 25].map((k) => `<button class="btn btn-s" data-rkm="${k}" type="button">${k} km</button>`).join("")}
+        <span class="hint" style="flex-basis:100%">Measured from the middle of the map. Move the map first.</span></div>
+      <h2 style="margin-top:16px">Picked <span class="muted" id="regCount">${d.areas.length}</span></h2><div class="chips" id="regChips"></div>
+      <div class="row" style="margin-top:10px"><input id="rAreaIn" type="text" maxlength="3" placeholder="Or type one, like B4C" autocapitalize="characters" class="grow" aria-label="Postal area to add"><button class="btn btn-s" id="rAreaAdd" type="button">Add</button></div>`,
+    () => `<h1>Your prices</h1><p class="sub">What restaurants pay you per delivery. You can agree a different price with each restaurant later.</p>
+      <div class="grid3">${f("rB", "Base price", d.base, 'inputmode="decimal"')}${f("rK", "Covers km", d.km, 'inputmode="decimal"')}${f("rP", "Each extra km", d.perkm, 'inputmode="decimal"')}</div>
+      <p class="hint" id="rEx" style="margin-top:8px"></p>
+      <h2 style="margin-top:22px">Your cut</h2><p class="hint">What you keep from each delivery. The driver gets the rest, plus all of the tip.</p>
+      <div class="seg" style="margin-top:10px"><button class="${d.cut === "fixed" ? "on" : ""}" data-rcut="fixed" type="button">Fixed amount</button><button class="${d.cut === "percent" ? "on" : ""}" data-rcut="percent" type="button">Percent</button></div>
+      ${f("rCut", d.cut === "percent" ? "Percent you keep" : "Amount you keep", d.cutv, 'inputmode="decimal"')}
+      <h2 style="margin-top:22px">How jobs reach drivers</h2>
+      <div class="seg" style="margin-top:10px"><button class="${d.mode === "direct" ? "on" : ""}" data-rmode="direct" type="button">Direct</button><button class="${d.mode === "offer" ? "on" : ""}" data-rmode="offer" type="button">Offer</button></div>
+      <p class="hint" style="margin-top:8px" id="rModeHint">${d.mode === "offer" ? "The driver gets an offer and has a few seconds to take it." : "The job goes straight to the driver, who taps Got it."}</p>`,
+    () => `<h1>Your drivers</h1><p class="sub">Add the people who drive for you. After approval, you get a one-time code for each driver to join in the Driver app.</p>
+      <ul class="list" id="rDrvList" style="margin-top:8px">${d.drivers.map((n, i) => `<li class="kv"><span>${esc(n)}</span><button class="icon-btn" data-rdel="${i}" type="button" aria-label="Remove ${esc(n)}">${icon("x")}</button></li>`).join("") || `<li class="hint" style="padding:10px 0">No drivers added yet. You can also add them later.</li>`}</ul>
+      <div class="row" style="margin-top:12px"><input id="rDrvIn" type="text" maxlength="80" placeholder="Driver's name" class="grow" aria-label="Driver's name"><button class="btn btn-s" id="rDrvAdd" type="button">Add</button></div>`,
+    () => { const cutTxt = d.cut === "percent" ? d.cutv + "% of each delivery" : "$" + Number(d.cutv).toFixed(2) + " per delivery";
+      return `<h1>Check and send</h1><p class="sub">This is what we review. You can change any of it later in Settings.</p>
+      <div class="kv"><span>Company</span><span>${esc(d.name)}<br><span class="hint">${esc(d.contact)} · ${esc(d.email)}${d.phone ? " · " + esc(d.phone) : ""}</span></span></div>
+      <div class="kv"><span>Areas</span><span>${d.areas.length} postal area${d.areas.length === 1 ? "" : "s"}<br><span class="hint">${esc(d.areas.slice(0, 10).join(", "))}${d.areas.length > 10 ? "…" : ""}</span></span></div>
+      <div class="kv"><span>Price</span><span>$${Number(d.base).toFixed(2)} for ${esc(d.km)} km, then $${Number(d.perkm).toFixed(2)} a km</span></div>
+      <div class="kv"><span>Your cut</span><span>${esc(cutTxt)}</span></div>
+      <div class="kv"><span>Jobs reach drivers</span><span>${d.mode === "offer" ? "Offer" : "Direct (Got it)"}</span></div>
+      <div class="kv"><span>Drivers</span><span>${d.drivers.length ? esc(d.drivers.join(", ")) : "None yet"}</span></div>`; },
+  ][st]();
   return `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("car")}</span>Dispatch</div>
-    <h1>Register your delivery company</h1>
-    <p class="sub">We check every company before it gets jobs. You can set up drivers and prices while you wait.</p>
-    <form id="regForm" novalidate>
-      <div class="field"><label for="rName">Company name</label><input id="rName" type="text" maxlength="80" autocomplete="organization"></div>
-      <div class="field"><label for="rContact">Your name</label><input id="rContact" type="text" maxlength="80" autocomplete="name"></div>
-      <div class="grid2"><div class="field"><label for="rEmail">Email</label><input id="rEmail" type="email" value="${esc(D.email())}" autocomplete="email"></div>
-        <div class="field"><label for="rPhone">Phone</label><input id="rPhone" type="tel" autocomplete="tel"></div></div>
-      <div class="field"><label for="rAreas">Postal areas you serve</label><input id="rAreas" type="text" placeholder="B4C, B3H, B3K" autocapitalize="characters">
-        <span class="hint">The first 3 characters of the postal codes. You can pick them on a map later.</span></div>
-      <div class="field"><label for="rDrivers">Driver names <span class="hint">(optional, one per line)</span></label><textarea id="rDrivers"></textarea></div>
-      <div id="regErr"></div>
-      <button class="btn btn-go btn-big btn-block" type="submit" style="margin-top:18px">Send for approval</button>
-    </form>
-    ${S.companies && S.companies.length ? `<button class="btn btn-s btn-block" id="backBtn" type="button" style="margin-top:12px">Back</button>` : ""}
+    <p class="hint">Step ${st + 1} of ${STEPS.length} · ${STEPS[st]}</p>
+    <div class="seg" style="margin:8px 0 18px;grid-auto-columns:1fr;padding:3px;gap:3px" aria-hidden="true">${STEPS.map((_, i) => `<span style="height:6px;border-radius:3px;background:${i <= st ? "var(--amber)" : "var(--card-3)"}"></span>`).join("")}</div>
+    ${body}<div id="regErr"></div>
+    <div class="btn-row" style="margin-top:22px">${st ? `<button class="btn btn-s btn-big" id="rBack" type="button">Back</button>` : ""}
+      <button class="btn btn-go btn-big" id="rNext" type="button">${st === STEPS.length - 1 ? "Send for approval" : "Next"}</button></div>
+    ${S.companies && S.companies.length ? `<button class="btn btn-s btn-block" id="backBtn" type="button" style="margin-top:12px">Cancel</button>` : ""}
     <button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:12px">Sign out</button>
     <p class="version">Dispatch · v${VERSION}</p></div>`;
 }
 function bindSignup() {
+  const d = draft(), err = (m) => { $("regErr").innerHTML = `<div class="note note-err" role="alert">${esc(m)}</div>`; };
   $("outBtn").onclick = () => { D.signOut(); S.companies = null; render(); };
   const bb = $("backBtn"); if (bb) bb.onclick = () => { S.cid = S.companies[0].id; refresh(); };
-  $("regForm").onsubmit = async (e) => {
-    e.preventDefault();
-    const areas = $("rAreas").value.toUpperCase().split(/[\s,;]+/).map((s) => s.slice(0, 3)).filter((s) => /^[A-Z]\d[A-Z]$/.test(s));
-    const drivers = $("rDrivers").value.split("\n").map((s) => s.trim()).filter(Boolean);
-    const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true;
-    try {
-      const out = await D.rpc("company_register", { p_name: $("rName").value, p_contact_name: $("rContact").value,
-        p_contact_email: $("rEmail").value, p_contact_phone: $("rPhone").value, p_areas: areas, p_driver_names: drivers });
-      S.cid = out.id; S.companies = null; try { localStorage.setItem(LS_CO, out.id); } catch (er) {}
-      toast("Sent. We will check it soon."); await refresh();
-    } catch (err) { btn.disabled = false; $("regErr").innerHTML = `<div class="note note-err" role="alert">${esc(err.message)}</div>`; }
+  if (regMap) { regMap.destroy(); regMap = null; }
+  const v = (id) => ($(id) ? $(id).value.trim() : "");
+  const collect = () => {
+    if (d.step === 0) Object.assign(d, { name: v("rName"), contact: v("rContact"), email: v("rEmail"), phone: v("rPhone") });
+    if (d.step === 2) Object.assign(d, { base: v("rB"), km: v("rK"), perkm: v("rP"), cutv: v("rCut") });
+    saveDraft();
   };
+  const check = () => {
+    if (d.step === 0) {
+      if (d.name.length < 2) return "Enter the company name.";
+      if (d.contact.length < 2) return "Enter your name.";
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return "Enter a valid email.";
+    }
+    if (d.step === 1 && !d.areas.length) return "Pick at least one postal area.";
+    if (d.step === 2) {
+      if ([d.base, d.km, d.perkm, d.cutv].some((x) => !isFinite(parseFloat(x)) || parseFloat(x) < 0)) return "Enter all the price numbers.";
+      if (d.cut === "percent" && parseFloat(d.cutv) > 100) return "Your cut cannot be more than 100%.";
+    }
+    return "";
+  };
+  const go = (n) => { collect(); d.step = n; saveDraft(); render(); window.scrollTo(0, 0); };
+  const back = $("rBack"); if (back) back.onclick = () => go(d.step - 1);
+  $("rNext").onclick = async () => {
+    collect(); const m = check(); if (m) return err(m);
+    if (d.step < STEPS.length - 1) return go(d.step + 1);
+    const btn = $("rNext"); btn.disabled = true; btn.textContent = "Sending…";
+    try {
+      const out = await D.rpc("company_register", { p_name: d.name, p_contact_name: d.contact, p_contact_email: d.email,
+        p_contact_phone: d.phone, p_areas: d.areas, p_driver_names: d.drivers });
+      const pct = d.cut === "percent";
+      await D.rpc("company_update", { p_company: out.id, p: { base_cents: dollars(d.base), base_km: num(d.km), per_km_cents: dollars(d.perkm),
+        cut_type: d.cut, cut_value: pct ? Math.round(parseFloat(d.cutv) * 100) : dollars(d.cutv), assign_mode: d.mode } })
+        .catch(() => toast("Sent. Check your prices in Settings."));
+      S.cid = out.id; S.companies = null; S.draft = null; try { localStorage.removeItem(LS_DRAFT); localStorage.setItem(LS_CO, out.id); } catch (er) {}
+      toast("Sent for approval. We will check it soon."); await refresh();
+    } catch (e) { btn.disabled = false; btn.textContent = "Send for approval"; err(e.message); }
+  };
+  if (d.step === 1) {
+    const chips = () => { $("regCount").textContent = d.areas.length;
+      $("regChips").innerHTML = d.areas.map((a) => `<span class="chip">${esc(a)}<button data-rrm="${esc(a)}" type="button" aria-label="Stop serving ${esc(a)}">${icon("x")}</button></span>`).join("") || `<span class="hint">None yet.</span>`;
+      document.querySelectorAll("[data-rrm]").forEach((b) => b.onclick = () => setA(d.areas.filter((x) => x !== b.dataset.rrm))); };
+    const setA = (l) => { d.areas = [...new Set(l)].sort(); saveDraft(); chips(); if (regMap) regMap.set(d.areas); };
+    chips();
+    $("rAreaAdd").onclick = () => { const a = v("rAreaIn").toUpperCase();
+      if (!/^[A-Z]\d[A-Z]$/.test(a)) return err("Type the first 3 characters of a postal code, like B4C.");
+      $("regErr").innerHTML = ""; $("rAreaIn").value = ""; setA([...d.areas, a]); };
+    const box = $("regMap"), el = document.createElement("div"); el.className = "areamap"; box.appendChild(el);
+    window.DeliveryAreas.mount({ el, served: d.areas, editable: true, onChange: (l) => { d.areas = l; saveDraft(); chips(); } }).then((m) => {
+      if (!$("regMap") || d.step !== 1) { if (m) m.destroy(); return; }
+      regMap = m;
+      if (!m) { box.innerHTML = ""; $("regHint").textContent = "The map cannot show on this device. Type your postal areas below (the first 3 characters, like B4C)."; return; }
+      $("regRadius").hidden = false;
+      document.querySelectorAll("[data-rkm]").forEach((b) => b.onclick = () => { const n = m.radius(Number(b.dataset.rkm)); toast(n ? `Turned on ${n} more area${n > 1 ? "s" : ""}.` : "All areas inside that distance are already on."); });
+    });
+  }
+  if (d.step === 2) {
+    const ex = () => { const B = dollars(v("rB")), K = num(v("rK")), P = dollars(v("rP"));
+      $("rEx").textContent = B != null && K != null && P != null ? `Example: a 6 km delivery costs ${money(B + Math.max(0, Math.ceil(6 - K)) * P)}.` : ""; };
+    ["rB", "rK", "rP"].forEach((i) => $(i).oninput = ex); ex();
+    document.querySelectorAll("[data-rcut]").forEach((b) => b.onclick = () => { collect(); d.cut = b.dataset.rcut; d.cutv = d.cut === "percent" ? "10" : "1.50"; saveDraft(); render(); });
+    document.querySelectorAll("[data-rmode]").forEach((b) => b.onclick = () => { collect(); d.mode = b.dataset.rmode; saveDraft(); render(); });
+  }
+  if (d.step === 3) {
+    const add = () => { const n = v("rDrvIn"); if (!n) return $("rDrvIn").focus(); d.drivers.push(n.slice(0, 80)); saveDraft(); render(); setTimeout(() => $("rDrvIn") && $("rDrvIn").focus(), 0); };
+    $("rDrvAdd").onclick = add; $("rDrvIn").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } };
+    document.querySelectorAll("[data-rdel]").forEach((b) => b.onclick = () => { d.drivers.splice(Number(b.dataset.rdel), 1); saveDraft(); render(); });
+  }
 }
 
 /* ---------- board ---------- */
