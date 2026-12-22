@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.4.11";
+const VERSION = "0.4.12";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -706,5 +706,8 @@ setInterval(async () => {
   if (document.hidden && boardTick % 5) return;
   if (D.signedIn() && S.cid && S.view === "board" && !S.busy && !sheetOpen()) { await loadView(); if (!sheetOpen()) render(); }
 }, 6000);
-window.addEventListener("focus", () => { if (D.signedIn()) refresh(); });
-document.addEventListener("visibilitychange", () => { if (!document.hidden && D.signedIn()) refresh(); });
+/* Coming back to the tab refreshes the page, but never Settings or Areas: the redraw threw away what
+   the owner had typed (Dec 22, Muse: an emptied Percent cut came back as Fixed $1.50 and saved). */
+const formView = () => ["settings", "areas"].includes(S.view);
+window.addEventListener("focus", () => { if (D.signedIn() && !formView()) refresh(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && D.signedIn() && !formView()) refresh(); });
