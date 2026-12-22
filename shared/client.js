@@ -76,7 +76,19 @@
     config: CONFIG, plain,
     session: getSession,
     signedIn: () => !!getSession(),
-    email: () => { const s = getSession(); return s && s.user && s.user.email || ""; },
+    /* Google and email-link sign-ins come back with tokens only, no user, so the email was blank
+       until the first refresh (Muse, Dec 22: blank email in Dispatch and Driver). The signed-in
+       email is also inside the access token itself; read it from there when the user is missing. */
+    email: () => {
+      const s = getSession();
+      if (s && s.user && s.user.email) return s.user.email;
+      try {
+        const part = s && s.access_token && s.access_token.split(".")[1];
+        if (!part) return "";
+        const claims = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=")));
+        return String(claims.email || "");
+      } catch (e) { return ""; }
+    },
     async signIn(email, password) {
       const s = await request("/auth/v1/token?grant_type=password", { method: "POST", body: JSON.stringify({ email, password }) }, false);
       setSession(s); return s;
@@ -114,6 +126,10 @@
         expires_at: Math.floor(Date.now() / 1000) + Number(h.get("expires_in") || 3600), type: h.get("type") };
       history.replaceState(null, "", location.pathname + location.search);
       setSession(s);
+      /* Keep who signed in with the session, as a password sign-in does. */
+      fetch(CONFIG.url + "/auth/v1/user", { headers: { apikey: CONFIG.key, Authorization: "Bearer " + s.access_token } })
+        .then((r) => r.ok ? r.json() : null).then((u) => { if (u && u.id) { const cur = getSession(); if (cur && cur.access_token === s.access_token) setSession(Object.assign(cur, { user: u })); } })
+        .catch(() => {});
       return s;
     },
     signOut() { const t = getSession(); setSession(null);
