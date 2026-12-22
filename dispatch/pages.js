@@ -122,7 +122,7 @@ Object.assign(ACT, {
 });
 
 /* ---------- restaurants ---------- */
-const priceOf = (x) => x.base_cents != null ? `${money(x.base_cents)} for ${kmTxt(x.base_km)}, then ${money(x.per_km_cents)} a km` : "Your normal price";
+const priceOf = (x) => perTxt(curPrice(x));
 const autoOf = (x) => x.autopilot == null ? "Normal" : x.autopilot ? "Always on" : "Always off";
 /* Logos are shown only from https links; one that won't load falls back to the first letter, and isn't asked for again. */
 const badLogo = new Set();
@@ -161,8 +161,8 @@ const mapLink = (x) => "https://www.google.com/maps/search/?api=1&query=" + enco
 P.rests = { where: "pane", load: () => loadLinks(), html() {
   const l = S.links; if (!l) return pg(hd("Restaurants"), `<p class="empty">Loading…</p>`); const o = owner(), of = (s) => l.filter((x) => s.includes(x.status)), rq = of(["requested"]), con = of(["connected"]), old = of(["declined", "revoked"]);
   const row = (x, sub) => `<button class="who ${isOpen("rest", x.id) ? "sel" : ""}" data-do="rest" data-id="${esc(x.id)}" type="button">${logo(x)}<span class="g"><b class="ln">${esc(x.name)}</b>${sub}</span>${chev}</button>`;
-  const now = (x) => { const s = openNow(x); return `<span class="s ln ${s && s.on ? "gt b" : "t2"}">${esc(s ? s.t : x.address || priceOf(x))}</span>`; };
-  return pg(hd("Restaurants"), `${rq.map((x) => `<div class="box" style="margin:4px 0 8px"><p class="s b t2">Asking to connect</p><button class="row" data-do="rest" data-id="${esc(x.id)}" type="button" style="width:100%;margin-top:8px">${logo(x)}<span class="g"><b class="ln" style="font-size:17px">${esc(x.name)}</b><span class="s t2 ln">${esc([x.address, x.area].filter(Boolean).join(" · "))}</span></span>${chev}</button>${o ? `<div class="row" style="gap:8px;margin-top:12px"><button class="btn go" data-do="linkprice" data-id="${esc(x.id)}" type="button" style="min-height:50px">Set price and accept</button><button class="btn fit" data-do="decline" data-id="${esc(x.id)}" type="button" style="background:var(--bg)">Decline</button></div>` : `<p class="s t2" style="margin-top:8px">The owner can accept this.</p>`}</div>`).join("")}
+  const now = (x) => { const s = openNow(x); return `<span class="s ln ${s && s.on ? "gt b" : "t2"}">${esc(s ? s.t : x.address || priceOf(x))}</span>${theirOffer(x) ? `<span class="s ln b rt">Suggests a new price</span>` : x.offer ? `<span class="s ln t2">New price waiting for their yes</span>` : ""}`; };
+  return pg(hd("Restaurants"), `${rq.map((x) => `<div class="box" style="margin:4px 0 8px"><p class="s b t2">Asking to connect</p><button class="row" data-do="rest" data-id="${esc(x.id)}" type="button" style="width:100%;margin-top:8px">${logo(x)}<span class="g"><b class="ln" style="font-size:17px">${esc(x.name)}</b><span class="s t2 ln">${esc([x.address, x.area].filter(Boolean).join(" · "))}</span></span>${chev}</button><p style="margin-top:10px"><span class="s t2">Price they saw</span><br><b>${esc(perTxt(curPrice(x)))}</b></p>${x.offer ? `<p class="s t2" style="margin-top:6px">A new price is waiting for an answer. Open it to see.</p>` : o ? `<div class="row" style="gap:8px;margin-top:12px"><button class="btn go" data-do="linkaccept" data-id="${esc(x.id)}" type="button" style="min-height:50px">Accept</button><button class="btn fit" data-do="decline" data-id="${esc(x.id)}" type="button" style="background:var(--bg)">Decline</button></div>` : `<p class="s t2" style="margin-top:8px">The owner can accept this.</p>`}</div>`).join("")}
     ${con.length ? sec("Connected", con.length) : rq.length ? "" : `<p class="empty">No restaurants yet. Restaurants in your areas can ask to connect.</p>`}${con.map((x) => row(x, now(x))).join("")}
     ${old.length ? sec("Not connected", old.length) + old.map((x) => row(x, `<span class="s t2">${x.status === "declined" ? "You declined" : "Disconnected"}</span>`)).join("") : ""}`);
 } };
@@ -171,15 +171,16 @@ P.rest = { where: "side", first: true, load: () => Promise.all([loadLinks(), own
   const x = (S.links || []).find((l) => l.id === p.id); if (!x) return pg(hd("Restaurant"), `<p class="empty">${S.links ? "This restaurant isn't in the list any more." : "Loading…"}</p>`);
   const o = owner(), id = esc(x.id), con = x.status === "connected", ask = x.status === "requested", s = openNow(x), jobs = con && S.board ? S.board.jobs.filter((j) => j.restaurant === x.name && !j.closed_at) : [], bal = con && S.balances && S.balances.restaurants.find((r) => r.link_id === x.id), where = x.address || x.lat != null;
   const btns = [callBtn(x.phone, x.name, "btn"), where ? `<a class="btn" href="${esc(mapLink(x))}" target="_blank" rel="noopener">${I("pin")}Directions</a>` : ""].filter(Boolean);
-  const kv = (k, v, act) => act ? `<button class="li" data-do="linkprice" data-id="${id}" type="button"><span class="g"><span class="s t2">${k}</span><br>${esc(v)}</span>${chev}</button>` : `<div class="li"><span class="g"><span class="s t2">${k}</span><br><span class="ow">${esc(v)}</span></span></div>`;
+  const kv = (k, v, act) => act ? `<button class="li" data-do="${act}" data-id="${id}" type="button"><span class="g"><span class="s t2">${k}</span><br>${esc(v)}</span>${chev}</button>` : `<div class="li"><span class="g"><span class="s t2">${k}</span><br><span class="ow">${esc(v)}</span></span></div>`;
   return pg(hd("Restaurant", con ? "" : `<span class="chip ${ask ? "" : "n"}">${ask ? "Asking to connect" : x.status === "declined" ? "Declined" : "Disconnected"}</span>`), `<div class="row" style="gap:14px;margin:2px 0 14px">${logo(x, 1)}<span class="g"><b class="ow" style="font-size:21px;line-height:1.2;display:block">${esc(x.name)}</b>${s ? `<span class="b ${s.on ? "gt" : "rt"}" style="display:block;margin-top:3px">${esc(s.t)}</span>` : ""}</span></div>
-    ${btns.length ? `<div class="${btns.length > 1 ? "grid2" : ""}">${btns.join("")}</div>` : ""}
+    ${theirOffer(x) ? offerHtml(x) : ""}${btns.length ? `<div class="${btns.length > 1 ? "grid2" : ""}">${btns.join("")}</div>` : ""}
     ${jobs.length ? `<h2>Orders now · ${jobs.length}</h2>${jobs.map((j) => jobRow(j, j.driver_id ? short(j.driver_id, j.driver_name) + " · " + stepTxt(j) : "Needs a driver")).join("")}` : ""}
     <h2>Details</h2>${kv("Address", x.address || "Not given")}${kv("Phone", x.phone ? phoneTxt(x.phone) : "Not given")}
     <h2>Opening hours</h2>${hoursHtml(x)}
-    ${con ? `<h2>With you</h2>${kv("They pay you", priceOf(x), o)}${kv("Autopilot", autoOf(x), o)}${x.connected_at ? kv("Connected since", new Date(x.connected_at).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" })) : ""}` : ""}
+    ${con ? `<h2>With you</h2>${theirOffer(x) ? kv("They pay you now", priceOf(x)) : kv("They pay you", priceOf(x)) + offerHtml(x) + (canOffer(x) && !x.offer ? `<button class="btn" data-do="linkprice" data-id="${id}" type="button" style="margin:4px 0 8px">Suggest a new price</button>` : "")}${kv("Autopilot", autoOf(x), o && "linkauto")}${x.connected_at ? kv("Connected since", new Date(x.connected_at).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" })) : ""}` : ""}
+    ${ask ? `<h2>Price</h2>${theirOffer(x) ? "" : offerHtml(x)}${x.offer ? "" : `<p><span class="s t2">Price they saw when they asked</span><br><b>${esc(perTxt(curPrice(x)))}</b></p>${canOffer(x) ? `<button class="btn mt" data-do="linkprice" data-id="${id}" type="button">Suggest another price</button>` : ""}`}` : ""}
     ${bal && bal.owed_cents > 0 ? `<h2>Money</h2>${owe("They owe you", plural(bal.jobs_this_week, "delivery", "deliveries") + " this week", bal.owed_cents, `data-kind="r" data-id="${id}"`)}` : ""}`,
-    ask && o ? `<div class="row" style="gap:8px"><button class="btn go" data-do="linkprice" data-id="${id}" type="button">Set price and accept</button><button class="btn fit" data-do="decline" data-id="${id}" type="button" style="min-height:56px">Decline</button></div>` : "");
+    ask && o && !x.offer ? `<div class="row" style="gap:8px"><button class="btn go" data-do="linkaccept" data-id="${id}" type="button">Accept</button><button class="btn fit" data-do="decline" data-id="${id}" type="button" style="min-height:56px">Decline</button></div>` : "");
 } };
 ACT.rest = (el) => open("rest", { id: el.dataset.id });
 /* Price boxes, used at sign-up, in Prices, and for one restaurant. */
@@ -193,19 +194,40 @@ function bindPrice(el, st) {
   const draw = () => { const x = readPrice(), kind = st.kind, cut = $("pC") ? readCut(kind) : st.cut, lb = $("cutLb"); if (lb) lb.textContent = kind === "percent" ? "Percent of each delivery (%)" : "From each delivery ($)";
     if (!x) { $("pEx").innerHTML = `<span class="t2">Fill in the prices to see an example.</span>`; return; } const cost = x.b + Math.max(0, Math.ceil(6 - x.k)) * x.p, keep = cut == null ? null : kind === "percent" ? Math.round(cost * cut / 10000) : Math.min(cost, cut);
     $("pEx").innerHTML = `<b>A 6 km delivery costs ${money(cost)}</b><br><span class="s t2">${keep == null ? "Fill in what you keep." : `You keep ${money(keep)}. The driver gets ${money(cost - keep)} plus the tip.`}</span>`; };
-  ["pB", "pK", "pP", "pC"].forEach((i) => { if ($(i)) $(i).oninput = draw; });
+  ["pB", "pK", "pP", "pC"].forEach((i) => { if ($(i)) $(i).oninput = () => { if ($("fErr")) $("fErr").innerHTML = ""; draw(); }; });
   el.querySelectorAll("[data-cut]").forEach((b) => b.onclick = () => { if (st.kind === b.dataset.cut) return; st.kind = b.dataset.cut; el.querySelectorAll("[data-cut]").forEach((x) => x.classList.toggle("on", x === b)); const v = st.value(st.kind); $("pC").value = v; $("pC").placeholder = st.kind === "percent" ? "e.g. 10" : "e.g. 1.50"; draw(); if (!v) $("pC").focus(); });
   draw();
 }
 const d2 = (c) => (c / 100).toFixed(2);
+/* A price changes only when both sides say yes: one suggests, the other agrees, and the old price stays until then.
+   x.offer is the open suggestion, x.last_offer the latest answer. A server without them gives neither, and then nothing can be changed here. */
+const canOffer = (x) => owner() && "offer" in x && ["connected", "requested"].includes(x.status);
+const perTxt = (o) => `${money(o.base_cents)} for ${kmTxt(o.base_km)}, then ${money(o.per_km_cents)} a km`;
+const sixKm = (o) => money(o.base_cents + Math.max(0, Math.ceil(6 - Number(o.base_km))) * o.per_km_cents);
+const curPrice = (x) => ({ base_cents: x.base_cents ?? S.company.base_cents, base_km: x.base_km ?? S.company.base_km, per_km_cents: x.per_km_cents ?? S.company.per_km_cents });
+const theirOffer = (x) => x.offer && x.offer.by === "restaurant" && ["connected", "requested"].includes(x.status);
+function offerHtml(x) {
+  const f = x.offer, id = esc(x.id), l = x.last_offer; if (!["connected", "requested"].includes(x.status)) return "";
+  if (!f) return l && l.by === "company" && x.status === "connected" ? `<p class="s ${l.status === "accepted" ? "gt" : "t2"}" style="margin:6px 0 4px">${esc(x.name)} ${l.status === "accepted" ? "agreed to this price" : "said no to " + esc(perTxt(l))} on ${esc(new Date(l.answered_at).toLocaleDateString([], { month: "long", day: "numeric" }))}.</p>` : "";
+  const mine = f.by === "company", cmp = `<div class="pcmp"><span><span class="s t2">Now</span><b>${esc(perTxt(curPrice(x)))}</b><span class="s t2">6 km costs ${sixKm(curPrice(x))}</span></span><span><span class="s t2">New</span><b>${esc(perTxt(f))}</b><span class="s t2">6 km costs ${sixKm(f)}</span></span></div>`;
+  return `<div class="box offer"><b style="font-size:17px">${mine ? "You suggested a new price" : `${esc(x.name)} suggests a new price`}</b>${cmp}${mine
+    ? `<p class="s t2">Waiting for ${esc(x.name)} to agree. ${x.status === "requested" ? "They are connected as soon as they do." : "The price now stays until they do."}</p>${owner() ? `<button class="btn alt" data-do="offerno" data-id="${id}" type="button">Take it back</button>` : ""}`
+    : owner() ? `<div class="row" style="gap:8px"><button class="btn go" data-do="offeryes" data-id="${id}" type="button">Agree</button><button class="btn alt fit" data-do="offerno" data-id="${id}" type="button">Say no</button></div>` : `<p class="s t2">The owner can answer this.</p>`}</div>`;
+}
+const answerOffer = (el, yes) => busyBtn(el, async () => { const x = S.links.find((l) => l.id === el.dataset.id), f = x.offer, mine = f.by === "company";
+  try { await D.rpc("company_price_answer", co({ p_link: x.id, p_offer: f.id, p_accept: yes })); toast(yes ? "Agreed. New orders use this price." : mine ? "Taken back. The price stays the same." : "You said no. The price stays the same."); } finally { await loadLinks(); render(); } });
+ACT.offeryes = (el) => answerOffer(el, true); ACT.offerno = (el) => answerOffer(el, false);
 ACT.linkprice = (el) => {
-  const x = S.links.find((l) => l.id === el.dataset.id), c = S.company, asking = x.status === "requested"; let ap = x.autopilot == null ? "" : String(x.autopilot);
-  const r = pop(`${popHd(x.name, `What ${x.name} pays you for each delivery. Tips go to the driver on top.`)}${priceBoxes({ b: d2(x.base_cents ?? c.base_cents), k: Number(x.base_km ?? c.base_km), p: d2(x.per_km_cents ?? c.per_km_cents) })}
-    ${asking ? "" : `<p class="s t2" style="margin:14px 0 5px">Autopilot for this restaurant</p><div class="seg">${[["", "Normal"], ["true", "Always on"], ["false", "Always off"]].map(([v, l]) => `<button class="${ap === v ? "on" : ""}" data-ap="${v}" type="button">${l}</button>`).join("")}</div>`}${exBox}<button class="btn go mt" id="lpGo" type="button">${asking ? "Accept at this price" : "Save"}</button>`);
-  bindPrice(r, { kind: c.cut_type, cut: c.cut_value }); r.querySelectorAll("[data-ap]").forEach((b) => b.onclick = () => { ap = b.dataset.ap; r.querySelectorAll("[data-ap]").forEach((y) => y.classList.toggle("on", y === b)); });
-  $("lpGo").onclick = () => busyBtn($("lpGo"), async () => { const v = readPrice(); if (!v) return fErr("Check the three price numbers."); const a = { p_link: x.id, p_base_cents: v.b, p_base_km: v.k, p_per_km_cents: v.p };
-    await (asking ? D.rpc("company_link_reply", co({ ...a, p_accept: true })) : D.rpc("company_link_price", co({ ...a, p_autopilot: ap === "" ? null : ap === "true" }))); closePop(); toast(asking ? `${x.name} is connected. Their orders come to you now.` : "Saved."); await loadLinks(); render(); });
+  const x = S.links.find((l) => l.id === el.dataset.id), c = S.company, now = curPrice(x), asking = x.status === "requested";
+  const r = pop(`${popHd("Suggest a new price", `${x.name} has to agree first. Until then ${asking ? "they aren't connected" : "they pay the price they pay now"}.`)}<div class="box" style="margin-top:12px"><span class="s t2">Price now</span><br><b>${esc(perTxt(now))}</b></div>${priceBoxes({ b: d2(now.base_cents), k: Number(now.base_km), p: d2(now.per_km_cents) })}${exBox}<button class="btn go mt" id="lpGo" type="button">Send to ${esc(x.name)}</button>`);
+  bindPrice(r, { kind: c.cut_type, cut: c.cut_value });
+  $("lpGo").onclick = () => busyBtn($("lpGo"), async () => { const v = readPrice(); if (!v) return fErr("Check the three price numbers."); if (v.b === now.base_cents && v.k === Number(now.base_km) && v.p === now.per_km_cents) return fErr("That is already the price.");
+    await D.rpc("company_price_offer", co({ p_link: x.id, p_base_cents: v.b, p_base_km: v.k, p_per_km_cents: v.p })); closePop(); toast(`Sent to ${x.name}. They have to agree.`); await loadLinks(); render(); });
 };
+ACT.linkaccept = (el) => busyBtn(el, async () => { const x = S.links.find((l) => l.id === el.dataset.id); await D.rpc("company_link_reply", co({ p_link: x.id, p_accept: true })); toast(`${x.name} is connected. Their orders come to you now.`); await loadLinks(); render(); });
+ACT.linkauto = (el) => { const x = S.links.find((l) => l.id === el.dataset.id), now = curPrice(x), ap = x.autopilot == null ? "" : String(x.autopilot);
+  const r = pop(`${popHd("Autopilot for " + x.name, "Autopilot gives new orders to the best free driver by itself.")}<div class="why mt">${[["", "Normal", "Same as your other restaurants"], ["true", "Always on", ""], ["false", "Always off", ""]].map(([v, l, s]) => `<button class="${ap === v ? "on" : ""}" data-ap="${v}" type="button"><span class="rd"></span><span>${l}${s ? `<br><span class="s t2" style="font-weight:400">${s}</span>` : ""}</span></button>`).join("")}</div>`);
+  r.querySelectorAll("[data-ap]").forEach((b) => b.onclick = () => busyBtn(b, async () => { const v = b.dataset.ap; await D.rpc("company_link_price", co({ p_link: x.id, p_base_cents: now.base_cents, p_base_km: now.base_km, p_per_km_cents: now.per_km_cents, p_autopilot: v === "" ? null : v === "true" })); closePop(); toast("Saved."); await loadLinks(); render(); })); };
 ACT.decline = (el) => { const x = S.links.find((l) => l.id === el.dataset.id); pop(`${popHd(`Decline ${x.name}?`, "They can ask again later.")}<label class="fl"><span>Reason (they see it)</span><input class="in" id="dcIn" maxlength="200" placeholder="e.g. Outside our area"></label><button class="btn bad mt" id="dcGo" type="button">Decline</button><button class="btn plain" data-do="closepop" type="button" style="margin-top:8px">Go back</button>`);
   $("dcGo").onclick = () => { const v = $("dcIn").value.trim() || null; closePop(); run(async () => { await D.rpc("company_link_reply", co({ p_link: x.id, p_accept: false, p_reason: v })); await loadLinks(); }, "Declined."); }; };
 
@@ -228,7 +250,7 @@ ACT.pastmore = (el) => busyBtn(el, () => loadPast(true));
 
 /* ---------- settings pages ---------- */
 const saveCompany = async (p, msg) => { await D.rpc("company_update", co({ p })); await loadCompany(); toast(msg || "Saved."); wide.matches && approved() ? render() : back(); };
-P.prices = { where: "pane", form: true, html() { const c = S.company, pc = c.cut_type === "percent"; return pg(hd("Prices and your cut"), `<h2>What restaurants pay you</h2><p class="s t2">For each delivery, unless you agreed another price with one.</p>${priceBoxes({ b: d2(c.base_cents), k: Number(c.base_km), p: d2(c.per_km_cents) })}${cutBoxes(c.cut_type, pc ? c.cut_value / 100 : d2(c.cut_value))}${exBox}`, `<button class="btn go" data-do="saveprices" type="button">Save</button>`); },
+P.prices = { where: "pane", form: true, html() { const c = S.company, pc = c.cut_type === "percent"; return pg(hd("Prices and your cut"), `<h2>What restaurants pay you</h2><p class="s t2">New restaurants see this price and connect at it. Restaurants already with you keep their price. To change one, suggest a new price on its page.</p>${priceBoxes({ b: d2(c.base_cents), k: Number(c.base_km), p: d2(c.per_km_cents) })}${cutBoxes(c.cut_type, pc ? c.cut_value / 100 : d2(c.cut_value))}${exBox}`, `<button class="btn go" data-do="saveprices" type="button">Save</button>`); },
   after(p, el) { const c = S.company; p.st = { kind: c.cut_type, value: (k) => k !== c.cut_type ? "" : k === "percent" ? c.cut_value / 100 : d2(c.cut_value) }; bindPrice(el, p.st); } };
 const pageOf = (k) => [...S.stack].reverse().find((p) => p.k === k);
 ACT.saveprices = (el) => busyBtn(el, async () => { const st = pageOf("prices").st, v = readPrice(), cut = readCut(st.kind); if (!v) return fErr("Check the price numbers."); if (cut == null) return fErr(st.kind === "percent" ? "Enter the percent you keep, from 0 to 100." : "Enter the amount you keep.");
@@ -246,7 +268,7 @@ ACT.savejobs = (el) => busyBtn(el, async () => { const p = pageOf("jobs"), v = (
   await saveCompany({ autopilot: p.ap, assign_mode: p.mode, offer_seconds: v("jSec"), alert_minutes: v("jNo"), seen_alert_seconds: v("jSeen") }); if (S.board) { S.board.settings.autopilot = p.ap; S.board.settings.assign_mode = p.mode; } render(); });
 /* The company's colour. Drivers see it in the Driver app, so they know who they are driving for. */
 const { COLOURS, colourOf, coBadge } = window.DUI;
-const colourPreview = (name, k) => { const c = colourOf(k); return `${coBadge(name || "Your company", k)}<span class="g"><b class="ln">${esc(name || "Your company")}</b><span class="s t2">What your drivers see</span></span><span class="cpb" style="background:${c[0]};color:${c[1]}">Go online</span>`; };
+const colourPreview = (name, k) => { const c = colourOf(k); return `${coBadge(name || "Your company", k)}<span class="g"><b class="ln">${esc(name || "Your company")}</b><span class="s t2">In Dispatch and in the Driver app</span></span><span class="cpb" style="background:${c[0]};color:${c[1]}">Go online</span>`; };
 const colourBox = (d) => { const k = COLOURS[d.color] ? d.color : "yellow"; return `<div class="fl" id="cCol" data-k="${k}"><span id="colLb">Your colour</span><div class="sws" role="radiogroup" aria-labelledby="colLb">${Object.keys(COLOURS).map((x) => `<button class="sw1" data-col="${x}" type="button" role="radio" aria-checked="${x === k}" aria-label="${COLOURS[x][2]}" style="background:${COLOURS[x][0]};color:${COLOURS[x][1]}">${I("tick")}</button>`).join("")}</div><div class="box row cpv" id="colPv">${colourPreview(d.name, k)}</div></div>`; };
 function bindColour(el, done) {
   const box = $("cCol"); if (!box) return;   // a server without colours yet
@@ -286,9 +308,10 @@ const signinHtml = () => `<div class="home"><div><div class="page" style="displa
 const LS_DRAFT = "delivery-dispatch-draft-v1";
 function draft() {
   if (!S.draft) { let d = null; try { d = JSON.parse(localStorage.getItem(LS_DRAFT) || "null"); } catch (e) {} S.draft = Object.assign({ step: 0, name: "", color: "yellow", contact: D.name(), email: D.email(), phone: "", areas: [], base: "5.00", km: "3", perkm: "1.00", cut: "fixed", cutv: "1.50", drivers: [], me: false }, d || {}); S.draft.step = Math.min(4, Math.max(0, S.draft.step | 0)); }
+  paintCo();
   return S.draft;
 }
-const saveDraft = () => { try { localStorage.setItem(LS_DRAFT, JSON.stringify(S.draft)); } catch (e) {} };
+const saveDraft = () => { paintCo(); try { localStorage.setItem(LS_DRAFT, JSON.stringify(S.draft)); } catch (e) {} };
 const suPage = {};
 function signup() {
   const d = draft(), n = d.step + 1, cut = () => d.cut === "percent" ? Number(d.cutv) + "%" : money(dollars(d.cutv)), names = () => [d.me ? "You" : "", ...d.drivers].filter(Boolean);
@@ -296,7 +319,7 @@ function signup() {
   const t = (h, s) => `<h1 class="st">${h}</h1><p class="t2" style="margin-bottom:6px">${s}</p>`, foot = (l) => `<button class="btn go" data-do="sunext" type="button" id="suGo">${l}</button>`;
   const html = [() => pg(head, t("Your company", "We check every company before it gets orders.") + coBoxes({ ...d, lb: "Your name" }), foot("Next")),
     () => `<div class="pg">${head}<div style="padding:0 16px 10px">${t("Where you deliver", "Pick the postal areas you deliver to.")}</div>${areaBody(true)}<div style="padding:12px 0 0">${foot("Next")}</div></div></div>`,
-    () => pg(head, t("Your prices", "What restaurants pay you for each delivery. You can change it for each restaurant later.") + priceBoxes({ b: d.base, k: d.km, p: d.perkm }) + cutBoxes(d.cut, d.cutv) + exBox, foot("Next")),
+    () => pg(head, t("Your prices", "What restaurants pay you for each delivery. Each restaurant sees it before they connect.") + priceBoxes({ b: d.base, k: d.km, p: d.perkm }) + cutBoxes(d.cut, d.cutv) + exBox, foot("Next")),
     () => pg(head, t("Your drivers", "Each one gets a code after you're approved.") + `<button class="who ${d.me ? "on" : ""}" id="suMe" type="button" role="switch" aria-checked="${d.me}"><span class="ini me">You</span><span class="g"><b>I deliver too</b><br><span class="s t2">Adds you as a driver</span></span><span class="sw"></span></button><div id="suDrv"></div><form class="row" id="suForm" style="gap:8px;margin-top:14px"><input class="in g" id="suIn" maxlength="80" placeholder="Driver's name" aria-label="Driver's name" autocomplete="off"><button class="btn fit" type="submit" style="min-height:50px">Add</button></form><p class="s t2" style="margin-top:10px">You can add more later.</p><div id="fErr"></div>`, foot("Next")),
     () => pg(head, t("Check and send", "You can change any of this later.") + [["Company", d.name, 0], ["Colour", colourOf(d.color)[2], 0], ["Areas", plural(d.areas.length, "postal area"), 1], ["Price", `${money(dollars(d.base))} for ${Number(d.km)} km, then ${money(dollars(d.perkm))} a km`, 2], ["You keep", cut() + (d.cut === "percent" ? " of each delivery" : " a delivery"), 2], ["Drivers", names().join(", ") || "None yet", 3]].map(([k, v, s]) => `<button class="job" data-do="sustep" data-step="${s}" type="button"><span class="g"><span class="s t2">${k}</span><br><b class="ow">${esc(v)}</b></span>${chev}</button>`).join("") + `<div id="fErr"></div>`, foot("Send for approval"))][d.step]();
   gate("su" + n, `<div class="home"><div>${html}</div></div>`, (r) => {

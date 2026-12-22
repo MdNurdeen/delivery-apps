@@ -1,7 +1,7 @@
 /* Dispatch app, for delivery companies. This file: loading, the live screen, one order, messages and the map.
    pages.js: drivers, money, More and sign-up. Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.7.1";
+const VERSION = "0.7.2";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, toast, bindAuth, phoneTxt, plural, canMap } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, tab: "live", stack: [], up: 0,
@@ -209,7 +209,7 @@ const autoBtn = () => { const on = S.board && S.board.settings.autopilot; return
 /* ---------- the frame ---------- */
 const P = {};   // pages, filled below and in pages.js: { where, form, html, after, load, leave }
 const TABS = () => [["live", "map", "Live"], ["drivers", "users", "Drivers"], ...(owner() ? [["money", "money", "Money"]] : []), ["more", "menu", "More"]];
-const requests = () => owner() && S.links ? S.links.filter((l) => l.status === "requested").length : 0;
+const requests = () => owner() && S.links ? S.links.filter((l) => l.offer ? l.offer.by === "restaurant" && ["connected", "requested"].includes(l.status) : l.status === "requested").length : 0;
 let pageNo = 0;
 const newPage = (k, a) => Object.assign({ k, n: ++pageNo }, a);
 function open(k, a, swap) {
@@ -242,8 +242,14 @@ function putPage(el, p) {
 function leave(p) { if (p.area) { p.area.destroy(); p.area = null; } }
 function gate(key, html, after) { const r = $("root"); if (r._k === key && (r._g === html || /^su/.test(key))) return; dropFrame(); r._k = key; r._g = html; r.innerHTML = html; if (after) after(r); }
 function dropFrame() { const r = $("root"); r.querySelectorAll("#side,#pane,#gatePage").forEach((e) => { if (e._p) leave(e._p); }); if (mapEl && mapEl.parentNode) mapEl.remove(); }
+/* The company's own colour, on everything that is amber by default. Red, green and the waiting yellow keep their meaning. */
+let coKey = "";
+function paintCo() {
+  const k = !D.signedIn() ? "" : S.adding || !S.cid ? (S.draft && S.draft.color) || "" : (S.company && S.company.color) || "", c = window.DUI.colourOf(k); if (coKey === (k || "yellow")) return; coKey = k || "yellow";
+  const r = document.documentElement.style; r.setProperty("--amber", c[0]); r.setProperty("--onamber", c[1]); r.setProperty("--me", k === "green" || k === "teal" ? "#0d121b" : c[0]);   /* a free driver is already green */ if (mapReady) map.setPaintProperty("route", "line-color", dark ? c[3] : c[0]);
+}
 function render() {
-  document.title = "Dispatch";
+  document.title = "Dispatch"; paintCo();
   if (!D.signedIn()) return gate("signin", signinHtml(), () => bindAuth(S, render, () => { S.companies = null; refresh(); }));
   if (S.companies === null) return gate("load", `<div class="home"><div><div class="page center" style="padding-top:38vh">${S.loadError ? `<p>${esc(S.loadError)}</p><button class="btn mt" data-do="again" type="button">Try again</button>` : `<p class="t2">Loading…</p>`}</div></div></div>`);
   if (S.adding || !S.cid) return signup();
@@ -443,7 +449,7 @@ function makeMap() {
   try { map = new maplibregl.Map({ container: mapEl, style: "https://tiles.openfreemap.org/styles/" + (dark ? "dark" : "positron"), center: [-63.6, 44.68], zoom: 11, attributionControl: false, fadeDuration: 0 }); mapEl.insertAdjacentHTML("beforeend", `<span class="credit">© OpenStreetMap · OpenFreeMap</span>`); }
   catch (e) { map = null; mapEl.innerHTML = `<p class="nomap">The map can't show on this device. Everything else still works.</p>`; return; }
   map.on("load", () => { mapReady = true; calmMap(map);
-    map.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } }); map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffb21a", "line-width": 4 } });
+    map.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } }); map.addLayer({ id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": window.DUI.colourOf(S.company && S.company.color)[dark ? 3 : 0], "line-width": 4 } });
     map.resize(); focusKey = ""; drawMap(); });
   map.on("zoomend", spread); if (window.ResizeObserver) new ResizeObserver(() => { if (mapEl.isConnected) map.resize(); }).observe(mapEl);
 }

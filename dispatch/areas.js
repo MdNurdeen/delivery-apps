@@ -48,7 +48,7 @@
     const paint = () => {
       if (!map.getLayer("fsa-fill")) return;
       const list = ["literal", [...served]];
-      map.setPaintProperty("fsa-fill", "fill-color", ["case", ["in", ["get", "fsa"], list], "#ffb21a", "#ffffff"]);
+      map.setPaintProperty("fsa-fill", "fill-color", ["case", ["in", ["get", "fsa"], list], (getComputedStyle(document.documentElement).getPropertyValue("--amber").trim() || "#ffb21a"), "#ffffff"]);
       map.setPaintProperty("fsa-fill", "fill-opacity", ["case", ["in", ["get", "fsa"], list], 0.45, 0.01]);
     };
     map.on("load", () => {
