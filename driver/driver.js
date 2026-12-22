@@ -2,7 +2,7 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.6.0";
+const VERSION = "0.6.1";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -48,6 +48,7 @@ async function refresh() {
   if (!S.me || !S.companies.length) await loadCompanies();
   if (S.me) { await loadJobs(); noticeMessages(); if (!S.money || S.tab === "money" || S.done) await loadMoney(); noticeNew(); }
   if (S.me && S.me.online) startTracking(); else stopTracking();
+  if (S.me) pushOn();
   /* The finish page holds a photo and a half-typed note: leave it alone unless the job is gone. */
   if (S.flow) {
     if (S.flow.saving || S.loadError || !S.jobs || S.jobs.queue.some((j) => j.id === S.flow.job.id)) return;
@@ -159,6 +160,28 @@ function noticeNew() {
 async function askNotify() {
   if (!("Notification" in window) || Notification.permission !== "default") return;
   try { await Notification.requestPermission(); } catch (e) {}
+  await pushOn();
+}
+/* Register this phone for alerts that arrive while it is locked. Quiet when the browser cannot (iPhone: only from the home screen). */
+let pushFor = "";
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+async function pushOn() {
+  if (!canPush() || Notification.permission !== "granted" || !D.signedIn() || pushFor === D.email()) return;
+  const who = D.email();
+  try {
+    const key = await D.rpc("push_key"); if (!key) return;
+    const reg = await navigator.serviceWorker.ready, raw = Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && sub.options.applicationServerKey && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))) !== btoa(String.fromCharCode(...raw))) { await sub.unsubscribe(); sub = null; }
+    sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+    const j = sub.toJSON(); await D.rpc("push_subscribe", { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+    pushFor = who; if (S.tab === "account") render();
+  } catch (e) { console.warn("alerts:", e.message); }
+}
+/* Before signing out, so the next person on this phone does not get this driver's alerts. */
+async function pushOff() {
+  pushFor = ""; if (!canPush()) return;
+  try { const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription(); if (sub) { await D.rpc("push_unsubscribe", { p_endpoint: sub.endpoint }); await sub.unsubscribe(); } } catch (e) {}
 }
 
 /* ---------- location while online ---------- */
@@ -410,7 +433,7 @@ function accountView(me) {
   const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone, ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const perm = "Notification" in window ? Notification.permission : "none";
   return `<header class="hd"><h1 class="grow">Account</h1></header><main class="page"><div class="row"><span class="face">${esc(me.name.split(/\s+/).map((w) => w[0] || "").slice(0, 2).join("").toUpperCase())}</span><span class="grow"><b>${esc(me.name)}</b><span class="hint ell">${esc(me.company)} · ${esc(D.email())}</span></span></div>
-    <h2>Alerts</h2><ul class="list"><li class="li">${icon("bell")}<span class="grow"><b>New-job alerts</b><span class="hint">They ring while this app is open. Phones pause web apps in the background.</span></span>${perm === "granted" ? `<span class="badge green">On</span>` : perm === "default" ? `<button class="btn btn-s" id="notifyBtn" type="button">Turn on</button>` : `<span class="badge">Off</span>`}</li>
+    <h2>Alerts</h2><ul class="list"><li class="li">${icon("bell")}<span class="grow"><b>New-job alerts</b><span class="hint">${pushFor ? "They also reach you when your phone is locked." : ios && !installed ? "To get them on a locked iPhone, add Driver to your home screen and open it from there." : perm === "denied" ? "Blocked. Allow notifications for this app in your phone's settings." : "Turn them on to hear about jobs when your phone is locked."}</span></span>${perm === "granted" ? `<span class="badge green">On</span>` : perm === "default" ? `<button class="btn btn-s" id="notifyBtn" type="button">Turn on</button>` : `<span class="badge">Off</span>`}</li>
       <li><button class="li" id="soundBtn" type="button">${icon("bell")}<b class="grow">Test the sound</b>${icon("chev")}</button></li></ul>
     ${installed ? "" : `<h2>App</h2><div class="box"><b>Put Driver on your home screen</b><br><span class="hint">${installPrompt ? "It then opens full screen, like any other app." : ios ? "In Safari, tap the Share button, then Add to Home Screen." : "Open your browser menu, then tap Install app or Add to Home screen."}</span>${installPrompt ? `<button class="btn btn-go btn-block gap-top" id="instBtn" type="button">Install</button>` : ""}</div>`}
     <h2>Delivery companies</h2>${companyList()}<ul class="list">${me.company_phone ? `<li><a class="li" href="tel:${esc(tel(me.company_phone))}">${icon("phone")}<b class="grow ell">Call ${esc(me.company)}</b>${icon("chev")}</a></li>` : ""}
@@ -670,7 +693,7 @@ function render() {
     $("root").innerHTML = `<section class="panel tall signin">${authHtml("Sign in to start driving", "Use the Google account your company added.", S.authMode, S.error, S.notice).replace(icon("car") + "</span>Delivery", icon("nav") + "</span>Driver").replace(/<p class="hint"[^>]*>Use the Google[^<]*<\/p>/, "")}<span class="credit">© OpenStreetMap · OpenFreeMap</span></section>`;
     bindAuth(S, render, refresh); return;
   }
-  const out = () => { D.signOut(); forget(); render(); };
+  const out = async () => { await pushOff(); D.signOut(); forget(); render(); };
   if (S.adding) { showMap(false); return paint(joinView(), bindJoin); }
   const pend = S.wait || joinedPending();
   if (S.notDriver && pend && !S.newCode) { showMap(false);
@@ -757,10 +780,10 @@ function bind() {
   on("notifyBtn", async () => { await askNotify(); render(); });
   on("soundBtn", () => { armSound(); ringOnce(); toast("This is the new-job sound."); });
   on("instBtn", async () => { installPrompt.prompt(); await installPrompt.userChoice.catch(() => {}); installPrompt = null; render(); });
-  on("outBtn", () => {
+  on("outBtn", async () => {
     if (S.me.online) return toast("Go offline before signing out.");
     if (mySaved().some((x) => !x.error)) return toast("A delivery is still waiting to send. Get signal first, then sign out.");
-    D.signOut(); forget(); render();
+    await pushOff(); D.signOut(); forget(); render();
   });
   on("onlineBtn", async () => {
     const b = $("onlineBtn"); armSound();
@@ -946,7 +969,7 @@ function detailsSheet(j) {
   };
 }
 function bindJoin() {
-  if ($("outBtn")) $("outBtn").onclick = () => { D.signOut(); forget(); render(); };
+  if ($("outBtn")) $("outBtn").onclick = async () => { await pushOff(); D.signOut(); forget(); render(); };
   if ($("addBack")) $("addBack").onclick = () => { S.adding = false; render(); };
   $("joinForm").onsubmit = async (e) => {
     e.preventDefault();
