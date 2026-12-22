@@ -22,3 +22,7 @@
 .sub-h { margin: 20px 0 6px; font-size: 1rem; font-weight: 800; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .seg { overflow-x: auto; }
+/* tappable job rows (#30) */
+.job-tap { width: 100%; background: none; border: 0; border-bottom: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; min-height: 52px; padding: 8px 4px; border-radius: 8px; }
+.job-tap:hover { background: var(--wash, rgba(0,0,0,.04)); }
+.job-tap:focus-visible { outline: 2px solid var(--go, #1a5cff); outline-offset: 2px; }

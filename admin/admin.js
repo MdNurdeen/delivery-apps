@@ -1,7 +1,7 @@
 /* Delivery admin — Noor approves, rejects and suspends delivery companies. */
 "use strict";
-const VERSION = "0.4.12";
-const D = window.Delivery, { esc, money, day, icon, toast, sheet, closeSheet, authHtml, bindAuth } = window.DUI;
+const VERSION = "0.4.13";
+const D = window.Delivery, { esc, money, day, icon, toast, sheet, closeSheet, authHtml, bindAuth, phoneTxt, plural } = window.DUI;
 const S = { authMode: "signin", error: "", notice: "", tab: "overview", ov: null, ovError: "", list: null, loadError: "", notAdmin: false, busy: "" };
 const $ = (id) => document.getElementById(id);
 const TABS = [["overview", "Overview"], ["pending", "Waiting"], ["approved", "Approved"], ["other", "Stopped"]];
@@ -18,10 +18,30 @@ async function load() {
   }
   if (!document.getElementById("sheetBg")) render();
 }
+/* Job rows open a details sheet (Muse #30). Rows are kept here by number, so no job data sits in the page. */
+const JOB_ROWS = [];
 function jobRow(j, showCo) {
-  return `<li class="kv"><span><b>${esc(j.order_code)}</b> · ${esc(j.restaurant)}${showCo ? ` → ${esc(j.company)}` : ""}<br>
+  const n = JOB_ROWS.push(j) - 1;
+  return `<li><button class="kv job-tap" data-job="${n}" type="button" aria-label="Job ${esc(j.order_code)}, ${esc(JOB_ST[j.status] || j.status)}">
+    <span><b>${esc(j.order_code)}</b> · ${esc(j.restaurant)}${showCo ? ` → ${esc(j.company)}` : ""}<br>
     <span class="hint">${esc(day(j.at))}${j.driver ? " · " + esc(j.driver) : ""}</span></span>
-    <span class="num">${esc(JOB_ST[j.status] || j.status)}<br><span class="hint">${money(j.price_cents || 0)}</span></span></li>`;
+    <span class="num">${esc(JOB_ST[j.status] || j.status)}<br><span class="hint">${money(j.price_cents || 0)}</span></span></button></li>`;
+}
+function bindJobRows(companyName) {
+  document.querySelectorAll("[data-job]").forEach((b) => b.onclick = () => {
+    const j = JOB_ROWS[+b.dataset.job]; if (!j) return;
+    const co = j.company || companyName || "";
+    const c = (S.list || []).find((x) => x.name === co);
+    const when = new Date(j.at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    sheet(`<h2>Order ${esc(j.order_code)}</h2><p class="sub">${esc(JOB_ST[j.status] || j.status)}</p>
+      <div class="kv"><span>Restaurant</span><span>${esc(j.restaurant || "")}</span></div>
+      <div class="kv"><span>Delivery company</span><span>${esc(co)}</span></div>
+      <div class="kv"><span>Driver</span><span>${esc(j.driver || "None yet")}</span></div>
+      <div class="kv"><span>Price</span><span>${money(j.price_cents || 0)}</span></div>
+      <div class="kv"><span>Sent</span><span>${esc(when)}</span></div>
+      ${c ? `<button class="btn btn-s btn-block" id="jobCo" type="button" style="margin-top:14px">Open ${esc(co)}</button>` : ""}`);
+    const jc = $("jobCo"); if (jc) jc.onclick = () => detailSheet(c.id);
+  });
 }
 function overviewHtml() {
   const o = S.ov;
@@ -62,6 +82,7 @@ async function detailSheet(id) {
     <ul class="list">${d.restaurants.map((x) => `<li class="kv"><span>${esc(x.name)}${x.since ? `<br><span class="hint">since ${esc(day(x.since))}</span>` : ""}</span><span class="badge ${x.status === "connected" ? "green" : x.status === "requested" ? "amber" : "red"}">${esc(x.status === "connected" ? "Connected" : x.status === "requested" ? "Asked to connect" : x.status === "declined" ? "Declined" : "Ended")}</span></li>`).join("") || `<li class="empty">No restaurants yet.</li>`}</ul>
     <h3 class="sub-h">Latest jobs</h3>
     <ul class="list">${d.jobs.map((j) => jobRow(j, false)).join("") || `<li class="empty">No jobs yet.</li>`}</ul>`);
+  bindJobRows(c.name);
 }
 function shown() {
   const l = S.list || [];
@@ -74,13 +95,13 @@ function companyHtml(c) {
   const st = STATUS[c.status] || [c.status, ""];
   return `<article class="co">
     <div class="co-head"><div class="grow"><h2>${esc(c.name)}</h2>
-      <div class="co-meta"><span>${esc(c.contact_name)} · ${esc(c.contact_email)}${c.contact_phone ? " · " + esc(c.contact_phone) : ""}</span>
+      <div class="co-meta"><span>${esc(c.contact_name)} · ${esc(c.contact_email)}${c.contact_phone ? " · " + esc(phoneTxt(c.contact_phone)) : ""}</span>
       <span>Signed up ${esc(day(c.created_at))}${c.approved_at ? ", approved " + esc(day(c.approved_at)) : ""}</span>
       <span>${price(c.price)}</span></div></div>
       <span class="badge ${st[1]}">${esc(st[0])}</span></div>
     ${c.status_reason ? `<p class="note">${esc(c.status_reason)}</p>` : ""}
     <div class="chips">${(c.areas || []).map((a) => `<span class="badge">${esc(a)}</span>`).join("") || `<span class="muted">No areas</span>`}</div>
-    <div class="stats"><span><b>${c.drivers}</b> drivers</span><span><b>${c.restaurants}</b> restaurants</span><span><b>${c.jobs_7d}</b> jobs this week</span></div>
+    <div class="stats"><span><b>${c.drivers}</b> ${c.drivers === 1 ? "driver" : "drivers"}</span><span><b>${c.restaurants}</b> ${c.restaurants === 1 ? "restaurant" : "restaurants"}</span><span><b>${c.jobs_7d}</b> ${c.jobs_7d === 1 ? "job" : "jobs"} this week</span></div>
     <div class="contact"><button class="btn btn-s" data-detail="${esc(c.id)}" type="button">Details</button><a class="btn btn-s" href="mailto:${esc(c.contact_email)}">Email</a>${c.contact_phone ? `<a class="btn btn-s" href="tel:${esc(c.contact_phone.replace(/[^+0-9]/g, ""))}">Call</a>` : ""}</div>
     <div class="switch"><span class="grow"><b>Free for launch</b><br><span class="hint">No platform fee while this is on.</span></span>
       <button class="sw ${c.launch_free ? "on" : ""}" data-free="${esc(c.id)}" type="button" role="switch" aria-checked="${!!c.launch_free}" aria-label="Free for launch, ${esc(c.name)}" ${S.busy ? "disabled" : ""}></button></div>
@@ -118,6 +139,7 @@ function render() {
 function bind() {
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; render(); if (S.tab === "overview") load(); });
   document.querySelectorAll("[data-detail]").forEach((b) => b.onclick = () => detailSheet(b.dataset.detail));
+  bindJobRows();
   const saveMove = async (on, mins) => {
     try { await D.rpc("admin_set_auto_move", { p_on: on, p_minutes: mins }); S.settings = { auto_move: on, move_after_minutes: mins }; toast(on ? `Unclaimed orders move after ${mins} minutes.` : "Orders no longer move by themselves."); }
     catch (e) { toast(e.message); }

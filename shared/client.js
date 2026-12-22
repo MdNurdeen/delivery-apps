@@ -118,7 +118,7 @@
       if (!CONFIG.key) throw new Error("This app is not connected to its server yet.");
       let on = false;
       try { const r = await fetch(CONFIG.url + "/auth/v1/settings", { headers: { apikey: CONFIG.key } }); const j = await r.json(); on = !!(j.external && j.external.google); } catch (e) { throw new Error("No connection. Check the internet and try again."); }
-      if (!on) throw new Error("Google sign-in is not switched on yet. Use your email and password for now.");
+      if (!on) throw new Error("Google sign-in is not switched on yet. Ask the platform owner.");
       location.href = CONFIG.url + "/auth/v1/authorize?provider=google&prompt=select_account&redirect_to=" + encodeURIComponent(location.href.split("#")[0]);
     },
     linkError() {
@@ -202,23 +202,13 @@
 
   /* Sign-in screen used by all three apps. */
   function authHtml(title, sub, mode, error, notice) {
-    const signup = mode === "signup", reset = mode === "reset";
+    /* Google sign-in only (Muse #27): no email and password, no Create account. */
     return `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("car")}</span>Delivery</div>
-      <h1>${esc(reset ? "Reset your password" : signup ? "Create your account" : title)}</h1>
-      <p class="sub">${esc(reset ? "We will email you a link to set a new password." : sub)}</p>
-      <form id="authForm" novalidate>
-        <div class="field"><label for="authEmail">Email</label><input id="authEmail" type="email" autocomplete="email" required></div>
-        ${reset ? "" : `<div class="field"><label for="authPass">Password</label><div class="pw-wrap"><input id="authPass" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required>${eyeBtn("authPass")}</div></div>`}
-        ${error ? `<div class="note note-err" role="alert">${esc(error)}</div>` : ""}${notice ? `<div class="note note-ok">${esc(notice)}</div>` : ""}
-        <button class="btn btn-go btn-big btn-block" type="submit" style="margin-top:18px">${reset ? "Send the link" : signup ? "Create account" : "Sign in"}</button>
-      </form>
-      ${reset ? "" : `<div class="or-line"><span>or</span></div>
-      <button class="btn btn-s btn-block btn-google" id="googleBtn" type="button"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.3a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z"/></svg>Continue with Google</button>`}
-      <div class="stack" style="margin-top:14px">
-        ${signup || reset ? `<button class="btn btn-s" data-auth-mode="signin" type="button">I have an account</button>`
-          : `<button class="btn btn-s" data-auth-mode="signup" type="button">Create an account</button>
-             <button class="btn btn-s" data-auth-mode="reset" type="button">Forgot password</button>`}
-      </div></div>`;
+      <h1>${esc(title)}</h1>
+      <p class="sub">${esc(sub)}</p>
+      ${error ? `<div class="note note-err" role="alert">${esc(error)}</div>` : ""}${notice ? `<div class="note note-ok">${esc(notice)}</div>` : ""}
+      <button class="btn btn-big btn-block btn-google" id="googleBtn" type="button" style="margin-top:18px"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.3a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z"/></svg>Continue with Google</button>
+      <p class="hint" style="margin-top:14px">Use the Google account your company added you with.</p></div>`;
   }
   function bindAuth(state, rerender, afterSignIn) {
     document.querySelectorAll("[data-auth-mode]").forEach((b) => b.onclick = () => { state.authMode = b.dataset.authMode; state.error = ""; state.notice = ""; rerender(); });
@@ -281,5 +271,10 @@
     b.setAttribute("aria-pressed", String(show)); b.setAttribute("aria-label", show ? "Hide password" : "Show password");
     b.classList.toggle("on", show);
   });
-  global.DUI = { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, recoveryScreen, canMap };
+  /* "902-555-0100" for any North American number, however it was typed (Muse #32). */
+  const phoneTxt = (p) => { const d = String(p || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+    return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : String(p || ""); };
+  /* "1 driver", "2 drivers" (#32). */
+  const plural = (n, one, many) => `${n} ${Number(n) === 1 ? one : (many || one + "s")}`;
+  global.DUI = { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, recoveryScreen, canMap, phoneTxt, plural };
 })(window);

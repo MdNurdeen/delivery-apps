@@ -3,8 +3,8 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.4.12";
-const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
+const VERSION = "0.4.13";
+const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, phoneTxt, plural } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
   board: null, drivers: null, links: null, balances: null, loadError: "", busy: false, suggest: {}, seenJobs: null };
@@ -179,7 +179,7 @@ function signupHtml() {
       <div class="row" style="margin-top:12px"><input id="rDrvIn" type="text" maxlength="80" placeholder="Driver's name" class="grow" aria-label="Driver's name"><button class="btn btn-s" id="rDrvAdd" type="button">Add</button></div>`,
     () => { const cutTxt = d.cut === "percent" ? d.cutv + "% of each delivery" : "$" + Number(d.cutv).toFixed(2) + " per delivery";
       return `<h1>Check and send</h1><p class="sub">This is what we review. You can change any of it later in Settings.</p>
-      <div class="kv"><span>Company</span><span>${esc(d.name)}<br><span class="hint">${esc(d.contact)} · ${esc(d.email)}${d.phone ? " · " + esc(d.phone) : ""}</span></span></div>
+      <div class="kv"><span>Company</span><span>${esc(d.name)}<br><span class="hint">${esc(d.contact)} · ${esc(d.email)}${d.phone ? " · " + esc(phoneTxt(d.phone)) : ""}</span></span></div>
       <div class="kv"><span>Areas</span><span>${d.areas.length} postal area${d.areas.length === 1 ? "" : "s"}<br><span class="hint">${esc(d.areas.slice(0, 10).join(", "))}${d.areas.length > 10 ? "…" : ""}</span></span></div>
       <div class="kv"><span>Price</span><span>$${Number(d.base).toFixed(2)} for ${esc(d.km)} km, then $${Number(d.perkm).toFixed(2)} a km</span></div>
       <div class="kv"><span>Your cut</span><span>${esc(cutTxt)}</span></div>
@@ -438,7 +438,7 @@ function driversHtml() {
     <p class="hint">Each driver joins with a one-time code from you, in the Driver app.</p>
     ${!list ? `<p class="empty">Loading…</p>` : list.length ? `<ul class="list">${list.map((d) => `<li><button class="item" data-drv="${esc(d.id)}" type="button" ${owner() ? "" : "disabled"}>
       <span class="dot ${d.online ? "green" : ""}" aria-hidden="true"></span><span class="grow"><span class="t">${esc(d.name)}</span><br>
-      <span class="d">${d.joined ? (d.seen_at ? "Seen " + esc(ago(d.seen_at)) : "Joined") : d.invite_expires_at ? "Code good until " + esc(day(d.invite_expires_at)) : "No code yet"}${d.open_jobs ? " · " + d.open_jobs + " open" : ""}</span></span>
+      <span class="d">${d.joined ? (d.seen_at ? "Seen " + esc(ago(d.seen_at)) : "Joined") : d.invite_expires_at ? (new Date(d.invite_expires_at) < new Date() ? "Code expired. Make a new one." : "Code good until " + esc(untilTxt(d.invite_expires_at))) : "No code yet"}${d.open_jobs ? " · " + d.open_jobs + " open" : ""}</span></span>
       ${badge(d)}</button></li>`).join("")}</ul>` : `<p class="empty">No drivers yet.</p>`}`;
 }
 function bindDrivers() {
@@ -476,25 +476,27 @@ function driverSheet(d) {
     $("rmNo").onclick = () => driverSheet(d); $("rmYes").onclick = upd("removed", "Removed.");
   };
 }
+/* "Tue, Dec 29, 4:05 p.m.": the day alone did not say when on that day a code stops working (#31). */
+const untilTxt = (t) => new Date(t).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 function showCode(name, out) {
   const code = out.code, pretty = code.replace(/(.{5})(?=.)/g, "$1 ");
-  const text = `Your driver code for ${S.company.name}: ${code} (good until ${day(out.expires_at)}). Open the Driver app, sign in, and type the code.`;
-  sheet(`<h2>Code for ${esc(name)}</h2><p class="sub">Give this to ${esc(name.split(" ")[0])}. It works once, until ${esc(day(out.expires_at))}. You will not see it again.</p>
+  const text = `Your driver code for ${S.company.name}: ${code} (good until ${untilTxt(out.expires_at)}). Open the Driver app, sign in, and type the code.`;
+  sheet(`<h2>Code for ${esc(name)}</h2><p class="sub">Give this to ${esc(name.split(" ")[0])}. It works once, until ${esc(untilTxt(out.expires_at))}. You will not see it again.</p>
     <div class="code-box"><b>${esc(pretty)}</b></div>
     <div class="btn-row" style="margin-top:14px"><button class="btn btn-s" id="cpBtn" type="button">Copy code</button><button class="btn btn-s" id="cpMsg" type="button">Copy message</button></div>
     ${navigator.share ? `<button class="btn btn-s btn-block" id="shBtn" type="button" style="margin-top:8px">Share message</button>` : ""}
     <p class="hint" style="margin-top:8px">"Copy code" copies only ${esc(code)}. "Copy message" copies the code with sign-in steps.</p>
     <button class="btn btn-go btn-block" id="okBtn" type="button" style="margin-top:12px">Done</button>`);
-  const copy = (t, done) => {
-    const ok = () => toast(done), fallback = () => {
+  const copy = (t, done, btn, label) => {
+    const ok = () => { toast(done); if (btn) { btn.textContent = "Copied"; setTimeout(() => { btn.textContent = label; }, 2000); } }, fallback = () => {
       const ta = document.createElement("textarea"); ta.value = t; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
       document.body.appendChild(ta); ta.select(); let good = false; try { good = document.execCommand("copy"); } catch (e) {} ta.remove();
       good ? ok() : toast("Could not copy. Write it down instead.");
     };
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(ok, fallback); else fallback();
   };
-  $("cpBtn").onclick = () => copy(code, "Code copied: " + code);
-  $("cpMsg").onclick = () => copy(text, "Message with code copied.");
+  $("cpBtn").onclick = () => copy(code, "Code copied: " + code, $("cpBtn"), "Copy code");
+  $("cpMsg").onclick = () => copy(text, "Message with code copied.", $("cpMsg"), "Copy message");
   const sh = $("shBtn"); if (sh) sh.onclick = () => navigator.share({ text }).catch(() => {});
   $("okBtn").onclick = closeSheet;
 }
@@ -506,7 +508,7 @@ function linksHtml() {
   const req = l.filter((x) => x.status === "requested"), con = l.filter((x) => x.status === "connected"), old = l.filter((x) => x.status === "declined" || x.status === "revoked");
   const price = (x) => x.base_cents != null ? `${money(x.base_cents)} for ${x.base_km} km, then ${money(x.per_km_cents)} a km` : "Your normal price";
   const row = (x, acts) => `<article class="card" data-link="${esc(x.id)}"><div class="card-head"><b class="grow">${esc(x.name)}</b>${x.rank ? `<span class="badge">Their choice #${x.rank}</span>` : ""}</div>
-    <div class="where"><span>${esc(x.address || "")}${x.area ? " · " + esc(x.area) : ""}</span>${x.phone ? `<span>${esc(x.phone)}</span>` : ""}<span>${esc(price(x))}</span></div>${acts.replace('<div class="acts">', `<div class="acts">${x.phone ? `<a class="btn btn-s" href="tel:${esc(tel(x.phone))}">${icon("phone")}Call</a>` : ""}`) || (x.phone ? `<div class="acts"><a class="btn btn-s" href="tel:${esc(tel(x.phone))}">${icon("phone")}Call</a></div>` : "")}</article>`;
+    <div class="where"><span>${esc(x.address || "")}${x.area ? " · " + esc(x.area) : ""}</span>${x.phone ? `<span>${esc(phoneTxt(x.phone))}</span>` : ""}<span>${esc(price(x))}</span></div>${acts.replace('<div class="acts">', `<div class="acts">${x.phone ? `<a class="btn btn-s" href="tel:${esc(tel(x.phone))}">${icon("phone")}Call</a>` : ""}`) || (x.phone ? `<div class="acts"><a class="btn btn-s" href="tel:${esc(tel(x.phone))}">${icon("phone")}Call</a></div>` : "")}</article>`;
   return `<h1>Restaurants</h1>
     <div class="section"><h2>Asking to connect</h2>${req.length ? req.map((x) => row(x, owner() ? `<div class="acts"><button class="btn btn-go" data-accept type="button">Accept</button><button class="btn btn-s" data-decline type="button">Decline</button></div>` : "")).join("") : `<p class="hint">No requests right now.</p>`}</div>
     <div class="section"><h2>Connected</h2>${con.length ? con.map((x) => row(x, owner() ? `<div class="acts"><button class="btn btn-s" data-price type="button">Change price</button></div>` : "")).join("") : `<p class="hint">No restaurants yet. Restaurants in your areas can find you once you are approved.</p>`}</div>
@@ -558,7 +560,7 @@ function moneyHtml() {
   const tot = (a) => a.reduce((s, x) => s + Math.max(0, x.owed_cents), 0);
   return `<h1>Money</h1><p class="hint">People pay each other in cash or by e-transfer. Tap "Mark as paid" when money changes hands.</p>
     <div class="section"><h2>Restaurants owe you · ${money(tot(m.restaurants))}</h2>
-      <ul class="list">${m.restaurants.map((r) => `<li class="kv" data-r="${esc(r.link_id)}"><span>${esc(r.name)}<br><span class="hint">${r.jobs_this_week} deliveries this week</span></span>
+      <ul class="list">${m.restaurants.map((r) => `<li class="kv" data-r="${esc(r.link_id)}"><span>${esc(r.name)}<br><span class="hint">${plural(r.jobs_this_week, "delivery", "deliveries")} this week</span></span>
         <span><b>${money(r.owed_cents)}</b><br>${r.owed_cents > 0 ? `<button class="btn btn-s" data-paid-r type="button">Mark as paid</button>` : ""}</span></li>`).join("") || `<li class="empty">No restaurants yet.</li>`}</ul></div>
     <div class="section"><h2>You owe drivers · ${money(tot(m.drivers))}</h2>
       <ul class="list">${m.drivers.map((d) => `<li class="kv" data-d="${esc(d.driver_id)}"><span>${esc(d.name)}</span>
