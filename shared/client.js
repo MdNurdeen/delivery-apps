@@ -167,7 +167,7 @@
       <p class="sub">${esc(reset ? "We will email you a link to set a new password." : sub)}</p>
       <form id="authForm" novalidate>
         <div class="field"><label for="authEmail">Email</label><input id="authEmail" type="email" autocomplete="email" required></div>
-        ${reset ? "" : `<div class="field"><label for="authPass">Password</label><input id="authPass" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required></div>`}
+        ${reset ? "" : `<div class="field"><label for="authPass">Password</label><div class="pw-wrap"><input id="authPass" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required>${eyeBtn("authPass")}</div></div>`}
         ${error ? `<div class="note note-err" role="alert">${esc(error)}</div>` : ""}${notice ? `<div class="note note-ok">${esc(notice)}</div>` : ""}
         <button class="btn btn-go btn-big btn-block" type="submit" style="margin-top:18px">${reset ? "Send the link" : signup ? "Create account" : "Sign in"}</button>
       </form>
@@ -204,7 +204,7 @@
   function recoveryScreen(root, done) {
     root.innerHTML = `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("car")}</span>Delivery</div>
       <h1>Set a new password</h1><form id="pwForm" novalidate>
-      <div class="field"><label for="pwNew">New password</label><input id="pwNew" type="password" autocomplete="new-password" minlength="8"></div>
+      <div class="field"><label for="pwNew">New password</label><div class="pw-wrap"><input id="pwNew" type="password" autocomplete="new-password" minlength="8">${eyeBtn("pwNew")}</div></div>
       <div id="pwErr"></div><button class="btn btn-go btn-big btn-block" type="submit" style="margin-top:18px">Save password</button></form></div>`;
     document.getElementById("pwForm").onsubmit = async (e) => {
       e.preventDefault(); const v = document.getElementById("pwNew").value;
@@ -225,5 +225,16 @@
   };
 
   global.Delivery = D;
+  /* Show / hide password: an eye button inside every password field. */
+  function eyeBtn(id) {
+    return `<button class="pw-eye" type="button" data-show-pw="${id}" aria-label="Show password" aria-pressed="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>`;
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("[data-show-pw]"); if (!b) return;
+    const el = document.getElementById(b.dataset.showPw); if (!el) return;
+    const show = el.type === "password"; el.type = show ? "text" : "password";
+    b.setAttribute("aria-pressed", String(show)); b.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    b.classList.toggle("on", show);
+  });
   global.DUI = { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, recoveryScreen, canMap };
 })(window);
