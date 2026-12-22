@@ -15,6 +15,14 @@
   /* ---------- session ---------- */
   const getSession = () => { try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch (e) { return null; } };
   const setSession = (s) => { try { s ? localStorage.setItem(SESSION_KEY, JSON.stringify(s)) : localStorage.removeItem(SESSION_KEY); } catch (e) {} };
+  /* One person can run Dispatch and drive. When both apps on this device hold the same sign-in, a renewed
+     (or ended) sign-in is written for both, or the server would sign one of them out. */
+  const keyOf = (app) => "delivery-" + app + "-session-v1";
+  const readKey = (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } };
+  function setBoth(s, old) {
+    setSession(s); if (!old || !old.refresh_token) return;
+    ["dispatch", "driver"].map(keyOf).filter((k) => k !== SESSION_KEY).forEach((k) => { const o = readKey(k); if (o && o.refresh_token === old.refresh_token) try { s ? localStorage.setItem(k, JSON.stringify(s)) : localStorage.removeItem(k); } catch (e) {} });
+  }
   let refreshing = null;
   async function token(force) {
     let s = getSession();
@@ -25,7 +33,8 @@
           const r = await fetch(CONFIG.url + "/auth/v1/token?grant_type=refresh_token", {
             method: "POST", headers: { apikey: CONFIG.key, "Content-Type": "application/json" },
             body: JSON.stringify({ refresh_token: s.refresh_token }) });
-          if (r.ok) setSession(await r.json()); else if (r.status === 400 || r.status === 401) setSession(null);
+          if (r.ok) setBoth(await r.json(), s);
+          else if (r.status === 400 || r.status === 401) { const now = getSession(); if (!now || now.refresh_token === s.refresh_token) setBoth(null, s); }
         } catch (e) { /* offline: keep the old token, the call below will say so */ }
         finally { refreshing = null; }
       })();
@@ -142,7 +151,9 @@
         .catch(() => {});
       return s;
     },
-    signOut() { const t = getSession(); setSession(null);
+    /* Opening the other app on this device: it starts signed in as the same person. If it already has its own sign-in, that stays. */
+    shareSession(app) { const s = getSession(), k = keyOf(app); if (s && !readKey(k)) try { localStorage.setItem(k, JSON.stringify(s)); } catch (e) {} },
+    signOut() { const t = getSession(); setBoth(null, t);
       if (t && CONFIG.key) fetch(CONFIG.url + "/auth/v1/logout", { method: "POST", headers: { apikey: CONFIG.key, Authorization: "Bearer " + t.access_token } }).catch(() => {}); },
     rpc(name, args) { return request("/rest/v1/rpc/" + name, { method: "POST", body: JSON.stringify(args || {}) }); },
     /* Proof photos: private bucket. Upload to <driver>/<job>/<file>. */

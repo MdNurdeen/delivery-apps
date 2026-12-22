@@ -48,8 +48,8 @@
     const paint = () => {
       if (!map.getLayer("fsa-fill")) return;
       const list = ["literal", [...served]];
-      map.setPaintProperty("fsa-fill", "fill-color", ["case", ["in", ["get", "fsa"], list], "#14935a", "#ffffff"]);
-      map.setPaintProperty("fsa-fill", "fill-opacity", ["case", ["in", ["get", "fsa"], list], 0.38, 0.01]);
+      map.setPaintProperty("fsa-fill", "fill-color", ["case", ["in", ["get", "fsa"], list], "#ffb21a", "#ffffff"]);
+      map.setPaintProperty("fsa-fill", "fill-opacity", ["case", ["in", ["get", "fsa"], list], 0.45, 0.01]);
     };
     map.on("load", () => {
       map.addSource("fsa", { type: "geojson", data: geo });

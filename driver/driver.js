@@ -2,7 +2,7 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.6.2";
+const VERSION = "0.7.0";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -267,17 +267,32 @@ const savedLine = () => mySaved().length ? `<button class="note note-warn saved-
 function offlineView(me) {
   const t = today();
   return `<div class="topbar"><button class="pill co-pill" id="coPill" type="button"><span class="dot"></span><span class="ell">Offline · ${esc(me.company)}</span>${icon("swap")}</button><span class="grow"></span>${callCirc(me)}</div>
-    <section class="panel up">${errLine()}${savedLine()}<div class="grid2">
+    <section class="panel up">${dispBtn()}${errLine()}${savedLine()}<div class="grid2">
       <button class="box" data-tab="money" type="button"><span class="hint">Today</span><b class="fig">${S.money ? money(t.cents) : "…"}</b><span class="hint">${t.jobs.length} ${t.jobs.length === 1 ? "delivery" : "deliveries"}</span></button>
       <button class="box" data-tab="money" type="button"><span class="hint">Owed to you</span><b class="fig">${S.money ? money(S.money.owed_cents) : "…"}</b><span class="hint ell">by ${esc(me.company)}</span></button></div>
       <button class="btn btn-go main" id="onlineBtn" type="button">Go online</button>
       <p class="hint center">${queue().length ? `You have ${queue().length === 1 ? "a job" : queue().length + " jobs"} waiting. Go online to see ${queue().length === 1 ? "it" : "them"}.` : "Dispatch sees your location only while you are online."}</p></section>`;
 }
 const callCirc = (me) => me.company_phone ? `<a class="circ" href="tel:${esc(tel(me.company_phone))}" aria-label="Call dispatch">${icon("phone")}</a>` : "";
+/* "Switch to dispatch": only for someone who also runs a delivery company. */
+const dispBtn = () => { const d = S.disp; return d && d.who === D.email() ? `<button class="own" id="dispBtn" type="button"><span class="ic">${icon("swap")}</span><span><b>Switch to dispatch</b><br><span class="${d.n ? "red-t" : "hint"}">${d.n == null ? esc(d.name) : d.n ? `${d.n} ${d.n === 1 ? "order needs" : "orders need"} you` : "Nothing needs you"}</span></span></button>` : ""; };
+async function loadDisp() {
+  if (!D.signedIn()) { S.disp = null; return; }
+  try {
+    if (!S.disp || S.disp.who !== D.email() || Date.now() - S.disp.at > 600000) { const l = (await D.rpc("my_companies")).filter((c) => c.status === "approved"); let want = null; try { want = localStorage.getItem("delivery-dispatch-company"); } catch (e) {}
+      const c = l.find((x) => x.id === want) || l[0]; if (!c) { S.disp = null; S.dispNone = Date.now(); return; } S.disp = { id: c.id, name: c.name, n: null, at: Date.now(), who: D.email() }; }
+    const b = await D.rpc("dispatch_board", { p_company: S.disp.id });
+    S.disp.n = b.jobs.filter((j) => j.driver_id ? j.unread || j.unseen_alert : j.no_driver_alert || (!b.settings.autopilot && j.status === "new" && (!j.ready_at || minsFrom(j.ready_at) < 45))).length;
+  } catch (e) { /* the driver's own work never waits for this */ }
+}
+let dispTick = 0;
+setTimeout(() => { if (D.signedIn()) loadDisp().then(() => { if (S.me && !S.busy && S.tab === "jobs" && !sheetOpen()) render(); }); }, 1200);
+setInterval(() => { if (document.hidden || !S.me || (S.dispNone && Date.now() - S.dispNone < 600000 && !S.disp)) return; if (S.disp ? dispTick++ % 2 === 0 : true) loadDisp().then(() => { if (!S.busy && S.tab === "jobs" && !sheetOpen()) render(); }); }, 10000);
+document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest("#dispBtn")) return; D.shareSession("dispatch"); location.href = "../dispatch/"; });
 const locFab = (extra) => `<div class="fab">${extra || ""}<button class="circ" id="locBtn" type="button" aria-label="Show where I am">${icon("locate")}</button></div>`;
 function waitingJobView(me) {
   return `<div class="topbar"><span class="pill"><span class="dot green"></span>Online</span><span class="grow"></span>${S.money ? `<span class="pill">${money(today().cents)} today</span>` : ""}</div>
-    <section class="panel up">${locFab()}${errLine()}${savedLine()}<div class="row"><span class="grow"><b class="t17">Waiting for a job</b><br><span class="hint">Keep this screen open. It rings when one comes in.</span></span>
+    <section class="panel up">${dispBtn()}${locFab()}${errLine()}${savedLine()}<div class="row"><span class="grow"><b class="t17">Waiting for a job</b><br><span class="hint">Keep this screen open. It rings when one comes in.</span></span>
       <button class="btn btn-s" id="offlineBtn" type="button">Go offline</button></div></section>`;
 }
 /* A new job takes over the whole screen. Direct: Got it. Offer (companies that chose it): Take it or Pass. */
@@ -309,7 +324,7 @@ function driveView(j, q, offers) {
   const toCustomer = j.status === "picked_up", p = j.pickup || {}, d = j.dropoff || {}, to = toCustomer ? d : p;
   const tag = toCustomer ? (d.handoff_mode === "door" ? "Leave at door" : "Hand over") : readyShort(j);
   return `<div class="turn-bar" id="turnBar" role="status" aria-live="polite" hidden></div>${popCard(q, offers)}
-    <section class="panel drive" data-job="${esc(j.id)}">${locFab(`<a class="circ" href="${esc(nav(to.lat, to.lng, to.address))}" target="_blank" rel="noopener" aria-label="Open in Google Maps">${icon("map")}</a>`)}
+    <section class="panel drive" data-job="${esc(j.id)}">${dispBtn()}${locFab(`<a class="circ" href="${esc(nav(to.lat, to.lng, to.address))}" target="_blank" rel="noopener" aria-label="Open in Google Maps">${icon("map")}</a>`)}
       <button class="handle" data-act="details" type="button" aria-label="Job details"></button>${errLine()}${savedLine()}
       <p class="eta" id="etaTxt">${to.lat == null ? "No map point for this address" : "Finding the way…"}</p>
       <button class="row place-row" data-act="details" type="button">${mk(toCustomer ? "drop" : "shop")}<span class="grow"><b>${toCustomer ? addr(d) : esc(p.name)}</b><span class="hint ell">${toCustomer ? esc(custName(j)) : esc(p.address || "")}</span></span>${tag ? `<span class="chip">${esc(tag)}</span>` : ""}</button>
