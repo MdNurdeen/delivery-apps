@@ -2,7 +2,7 @@
    deliver with proof, and see what the company owes. The customer's phone
    number never reaches this app. */
 "use strict";
-const VERSION = "0.3.2";
+const VERSION = "0.4.0";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -16,13 +16,21 @@ async function loadMe() {
 async function loadJobs() {
   try { S.jobs = await D.rpc("driver_jobs"); S.loadError = ""; } catch (e) { S.loadError = e.message; }
 }
+async function loadTrips(more) {
+  try {
+    const before = more && S.trips && S.trips.length ? S.trips[S.trips.length - 1].at : null;
+    const page = await D.rpc("driver_trips", { p_before: before, p_limit: 30 });
+    S.trips = more ? (S.trips || []).concat(page || []) : (page || []);
+    S.tripsDone = !page || page.length < 30; S.tripsError = "";
+  } catch (e) { S.tripsError = /could not find|does not exist|schema cache/i.test(e.message) ? "Trip history is being set up. Check back soon." : e.message; }
+}
 async function loadMoney() {
   try { S.money = await D.rpc("driver_money"); } catch (e) { S.loadError = e.message; }
 }
 async function refresh() {
   if (!D.signedIn()) return render();
   await loadMe();
-  if (S.me) { await loadJobs(); if (S.tab === "money") await loadMoney(); noticeNew(); }
+  if (S.me) { await loadJobs(); if (S.tab === "money") await loadMoney(); if (S.tab === "trips" && !S.trips) await loadTrips(); noticeNew(); }
   if (S.me && S.me.online) startTracking(); else stopTracking();
   if (!sheetOpen()) render();
 }
@@ -184,15 +192,54 @@ function jobsView() {
 function moneyView() {
   const m = S.money;
   if (!m) return `<p class="empty">Loading…</p>`;
-  const wk = m.week_jobs || [], earned = wk.reduce((s, j) => s + (j.pay_cents || 0), 0);
-  return `<p class="hint">${esc(S.me.company)} owes you</p><p class="big-money">${money(m.owed_cents)}</p>
-    <div class="section"><h2>This week</h2><p class="hint">${wk.length} deliveries · ${money(earned)}</p>
-      <ul class="list">${wk.map((j) => `<li class="kv"><span>${esc(j.order_code)} · ${esc(j.restaurant)}<br><span class="hint">${esc(day(j.delivered_at))} ${esc(clock(j.delivered_at))}</span></span>
-        <span>${money(j.pay_cents)}${j.tip_cents ? `<br><span class="hint">includes ${money(j.tip_cents)} tip</span>` : ""}</span></li>`).join("") || `<li class="empty">No deliveries yet this week.</li>`}</ul></div>
+  const wk = m.week_jobs || [], earned = wk.reduce((s, j) => s + (j.pay_cents || 0), 0), tips = wk.reduce((s, j) => s + (j.tip_cents || 0), 0);
+  const due = (m.payments || []).filter((p) => p.status === "recorded");
+  return `<h1 class="page-title">Money</h1>
+    <div class="owed-card"><span>${esc(S.me.company)} owes you</span><b>${money(m.owed_cents)}</b><span class="hint">Your company pays you directly. Confirm each payment below when you get it.</span></div>
+    <div class="stat-row"><div class="stat"><b>${wk.length}</b><span>Deliveries this week</span></div>
+      <div class="stat"><b>${money(earned)}</b><span>Earned this week</span></div>
+      <div class="stat"><b>${money(tips)}</b><span>Tips this week</span></div></div>
+    ${due.length ? `<div class="note" style="margin-top:16px"><b>${due.length === 1 ? "A payment needs" : due.length + " payments need"} your answer.</b> Did you get it?</div>` : ""}
     <div class="section"><h2>Payments from ${esc(S.me.company)}</h2>
-      <ul class="list">${(m.payments || []).map((p) => `<li class="kv"><span>${money(p.amount_cents)} · ${p.method === "etransfer" ? "e-transfer" : esc(p.method)}<br><span class="hint">${esc(day(p.at))}</span></span>
-        ${p.status === "recorded" ? `<span class="row"><button class="btn btn-s" data-pay-no="${esc(p.id)}" type="button">Not received</button><button class="btn btn-ok" data-pay-yes="${esc(p.id)}" type="button">Got it</button></span>`
-          : `<span class="badge ${p.status === "confirmed" ? "green" : "red"}">${p.status === "confirmed" ? "Confirmed" : "Not received"}</span>`}</li>`).join("") || `<li class="empty">No payments recorded yet.</li>`}</ul></div>`;
+      <ul class="list">${(m.payments || []).map((p) => `<li class="kv"><span><b>${money(p.amount_cents)}</b> · ${p.method === "etransfer" ? "E-transfer" : p.method === "cash" ? "Cash" : "Other"}<br><span class="hint">${esc(day(p.at))}</span></span>
+        ${p.status === "recorded" ? `<span class="pay-acts"><button class="btn btn-s" data-pay-no="${esc(p.id)}" type="button">Not received</button><button class="btn btn-ok" data-pay-yes="${esc(p.id)}" type="button">Got it</button></span>`
+          : `<span class="badge ${p.status === "confirmed" ? "green" : "red"}">${p.status === "confirmed" ? "Confirmed" : "Not received"}</span>`}</li>`).join("") || `<li class="empty">No payments recorded yet.</li>`}</ul></div>
+    <div class="section"><h2>This week's deliveries</h2>
+      <ul class="list">${wk.map((j) => `<li class="kv"><span>${esc(j.order_code)} · ${esc(j.restaurant)}<br><span class="hint">${esc(day(j.delivered_at))}, ${esc(clock(j.delivered_at))}</span></span>
+        <span class="num">${money(j.pay_cents)}${j.tip_cents ? `<br><span class="hint">incl. ${money(j.tip_cents)} tip</span>` : ""}</span></li>`).join("") || `<li class="empty">No deliveries yet this week.</li>`}</ul>
+      <button class="btn btn-s btn-block" data-tab="trips" type="button" style="margin-top:12px">${icon("clock")}See all trips</button></div>`;
+}
+const TRIP_STATUS = { delivered: ["Delivered", "green"], cancelled: ["Cancelled", "red"], cannot_cover: ["Not covered", "red"] };
+function tripsView() {
+  const t = S.trips;
+  if (S.tripsError && !t) return `<h1 class="page-title">Trips</h1><p class="empty">${esc(S.tripsError)}</p>`;
+  if (!t) return `<h1 class="page-title">Trips</h1><p class="empty">Loading…</p>`;
+  let lastDay = "";
+  const rows = t.map((x) => {
+    const d = day(x.at), head = d !== lastDay ? `<li class="day-head">${esc(d)}</li>` : ""; lastDay = d;
+    const st = TRIP_STATUS[x.status] || [x.status, ""];
+    return `${head}<li><button class="trip" data-trip="${esc(x.id)}" type="button">
+      <span class="trip-route">${icon("route")}</span>
+      <span class="grow"><b>${esc(x.pickup_name)}</b><span class="hint">to ${esc(x.dropoff_address || x.dropoff_area || "customer")}</span><span class="hint">${esc(clock(x.at))} · ${esc(x.order_code)}${x.distance_km ? ` · ${Number(x.distance_km).toFixed(1)} km` : ""}</span></span>
+      <span class="trip-pay">${x.status === "delivered" ? `<b>${money(x.pay_cents)}</b>` : `<span class="badge ${st[1]}">${esc(st[0])}</span>`}</span></button></li>`;
+  }).join("");
+  return `<h1 class="page-title">Trips</h1><p class="sub">Every trip you finished, newest first. Tap one for details.</p>
+    <ul class="list trips">${rows || `<li class="empty">No trips yet. Finished deliveries show up here.</li>`}</ul>
+    ${t.length && !S.tripsDone ? `<button class="btn btn-s btn-block" id="moreTrips" type="button" style="margin-top:12px">Show older trips</button>` : ""}`;
+}
+function tripSheet(x) {
+  if (!x) return;
+  const st = TRIP_STATUS[x.status] || [x.status, ""];
+  sheet(`<h2>${esc(x.order_code)}</h2><p class="sub">${esc(day(x.at))}, ${esc(clock(x.at))} · <span class="badge ${st[1]}">${esc(st[0])}</span></p>
+    <ol class="stops">
+      <li><span class="dot-stop shop"></span><span><span class="label">Picked up from</span><b>${esc(x.pickup_name)}</b><span class="hint">${esc(x.pickup_address || "")}</span>${x.picked_up_at ? `<span class="hint">at ${esc(clock(x.picked_up_at))}</span>` : ""}</span></li>
+      <li><span class="dot-stop drop"></span><span><span class="label">Delivered to</span><b>${esc(x.dropoff_address || x.dropoff_area || "Customer")}</b>${x.delivered_at ? `<span class="hint">at ${esc(clock(x.delivered_at))}${x.proof ? (x.proof === "door" ? ", left at the door" : ", handed to the customer") : ""}</span>` : ""}</span></li>
+    </ol>
+    <dl class="kv-list">${x.distance_km ? `<div><dt>Distance</dt><dd>${Number(x.distance_km).toFixed(1)} km</dd></div>` : ""}
+      <div><dt>Your pay</dt><dd>${money(x.pay_cents || 0)}</dd></div>
+      ${x.tip_cents ? `<div><dt>Includes tip</dt><dd>${money(x.tip_cents)}</dd></div>` : ""}</dl>
+    <button class="btn btn-s btn-block" id="tripOk" type="button" style="margin-top:16px">Close</button>`);
+  $("tripOk").onclick = closeSheet;
 }
 const JOINED = "delivery-driver-joined";
 function joinedPending() {
@@ -281,6 +328,7 @@ function render() {
     const rb = $("retryBtn"); if (rb) rb.onclick = refresh; return; }
   const me = S.me, mapMode = S.tab === "jobs" && window.DUI.canMap();
   const tabs = `<nav class="tabbar"><button class="${S.tab === "jobs" ? "on" : ""}" data-tab="jobs" type="button">${icon("list")}Jobs</button>
+      <button class="${S.tab === "trips" ? "on" : ""}" data-tab="trips" type="button">${icon("clock")}Trips</button>
       <button class="${S.tab === "money" ? "on" : ""}" data-tab="money" type="button">${icon("money")}Money</button></nav>`;
   const callBtn = (cls) => me.company_phone ? `<a class="${cls}" href="tel:${esc(tel(me.company_phone))}" aria-label="Call dispatch">${icon("phone")}</a>` : "";
   showMap(mapMode);
@@ -298,7 +346,7 @@ function render() {
       ${callBtn("icon-btn")}
       <button class="icon-btn" id="menuBtn" type="button" aria-label="Account">${icon("menu")}</button></header>
     <main class="page">${S.loadError ? `<div class="note note-err" role="alert">${esc(S.loadError)}</div>` : ""}
-      ${S.tab === "money" ? moneyView() : jobsView()}
+      ${S.tab === "money" ? moneyView() : S.tab === "trips" ? tripsView() : jobsView()}
       <p class="version">Driver · v${VERSION}</p></main>${tabs}`;
   }
   bind();
@@ -312,7 +360,11 @@ async function act(fn, done) {
   S.busy = ""; await refresh();
 }
 function bind() {
-  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = async () => { S.tab = b.dataset.tab; render(); if (S.tab === "money") { await loadMoney(); render(); } });
+  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = async () => { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0);
+    if (S.tab === "money") { await loadMoney(); render(); }
+    if (S.tab === "trips") { await loadTrips(); render(); } });
+  document.querySelectorAll("[data-trip]").forEach((b) => b.onclick = () => tripSheet((S.trips || []).find((t) => t.id === b.dataset.trip)));
+  const mt = $("moreTrips"); if (mt) mt.onclick = async () => { mt.disabled = true; mt.textContent = "Loading…"; await loadTrips(true); render(); };
   const lb = $("locBtn");
   if (lb) lb.onclick = async () => {
     const here = S.pos || await hereOnce();
@@ -442,6 +494,7 @@ function shrink(file) {
 let installPrompt = null;
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; });
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+{ const le = D.linkError && D.linkError(); if (le) S.error = le; }
 const link = D.takeLinkSession();
 if (link && link.type === "recovery") window.DUI.recoveryScreen($("root"), refresh);
 else { render(); refresh(); }

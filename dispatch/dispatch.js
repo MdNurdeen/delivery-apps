@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.3.2";
+const VERSION = "0.4.0";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -672,6 +672,7 @@ async function bindAreas() {
 }
 
 /* ---------- start ---------- */
+{ const le = D.linkError && D.linkError(); if (le) S.error = le; }
 const link = D.takeLinkSession();
 if (link && link.type === "recovery") window.DUI.recoveryScreen($("root"), refresh);
 else { render(); refresh(); }

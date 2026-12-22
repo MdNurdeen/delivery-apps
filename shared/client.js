@@ -91,6 +91,20 @@
       return request("/auth/v1/recover?redirect_to=" + encodeURIComponent(location.href.split("#")[0]),
         { method: "POST", body: JSON.stringify({ email }) }, false);
     },
+    /* Google: check the server has it switched on, then go to Google and come back here signed in. */
+    async googleSignIn() {
+      if (!CONFIG.key) throw new Error("This app is not connected to its server yet.");
+      let on = false;
+      try { const r = await fetch(CONFIG.url + "/auth/v1/settings", { headers: { apikey: CONFIG.key } }); const j = await r.json(); on = !!(j.external && j.external.google); } catch (e) { throw new Error("No connection. Check the internet and try again."); }
+      if (!on) throw new Error("Google sign-in is not switched on yet. Use your email and password for now.");
+      location.href = CONFIG.url + "/auth/v1/authorize?provider=google&redirect_to=" + encodeURIComponent(location.href.split("#")[0]);
+    },
+    linkError() {
+      const h = new URLSearchParams(location.hash.slice(1));
+      const e = h.get("error_description") || h.get("error");
+      if (e) history.replaceState(null, "", location.pathname + location.search);
+      return e ? plain(e.replace(/\+/g, " ")) : "";
+    },
     async updatePassword(password) { return request("/auth/v1/user", { method: "PUT", body: JSON.stringify({ password }) }); },
     /* Email links come back with the session in the address (#access_token=...). */
     takeLinkSession() {
@@ -130,6 +144,7 @@
     menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
     left: '<path d="M19 12H5M11 6l-6 6 6 6"/>', chev: '<path d="m9 5 7 7-7 7"/>',
     phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', route: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H15a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h6.5"/>',
     chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/>', pin: '<path d="M12 21s-7-6.3-7-11a7 7 0 0 1 14 0c0 4.7-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
     store: '<path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9h16M9 20v-6h6v6"/>', car: '<path d="M5 16h14l-1.5-6h-11zM6.5 10 8 6h8l1.5 4M7 19v-3M17 19v-3"/><circle cx="8" cy="16" r="1"/><circle cx="16" cy="16" r="1"/>',
     up: '<path d="M12 19V5M6 11l6-6 6 6"/>', down: '<path d="M12 5v14M6 13l6 6 6-6"/>', tick: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
@@ -171,6 +186,8 @@
         ${error ? `<div class="note note-err" role="alert">${esc(error)}</div>` : ""}${notice ? `<div class="note note-ok">${esc(notice)}</div>` : ""}
         <button class="btn btn-go btn-big btn-block" type="submit" style="margin-top:18px">${reset ? "Send the link" : signup ? "Create account" : "Sign in"}</button>
       </form>
+      ${reset ? "" : `<div class="or-line"><span>or</span></div>
+      <button class="btn btn-s btn-block btn-google" id="googleBtn" type="button"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.3a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z"/></svg>Continue with Google</button>`}
       <div class="stack" style="margin-top:14px">
         ${signup || reset ? `<button class="btn btn-s" data-auth-mode="signin" type="button">I have an account</button>`
           : `<button class="btn btn-s" data-auth-mode="signup" type="button">Create an account</button>
@@ -179,6 +196,8 @@
   }
   function bindAuth(state, rerender, afterSignIn) {
     document.querySelectorAll("[data-auth-mode]").forEach((b) => b.onclick = () => { state.authMode = b.dataset.authMode; state.error = ""; state.notice = ""; rerender(); });
+    const g = document.getElementById("googleBtn");
+    if (g) g.onclick = async () => { g.disabled = true; state.error = ""; try { await D.googleSignIn(); } catch (err) { state.error = err.message; g.disabled = false; rerender(); } };
     const f = document.getElementById("authForm"); if (!f) return;
     f.onsubmit = async (e) => {
       e.preventDefault();

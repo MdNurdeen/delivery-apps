@@ -25,7 +25,7 @@
 .next { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .offer { padding: 16px; border-radius: var(--r-lg); background: var(--amber-wash); }
 .offer .timer { font-weight: 700; font-variant-numeric: tabular-nums; }
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: 1fr 1fr; padding-bottom: env(safe-area-inset-bottom); background: var(--bg); border-top: 1px solid var(--line); }
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: 1fr 1fr 1fr; padding-bottom: env(safe-area-inset-bottom); background: var(--bg); border-top: 1px solid var(--line); }
 .tabbar button { display: grid; justify-items: center; gap: 2px; min-height: 56px; padding: 6px; color: var(--text-2); font-size: .875rem; font-weight: 600; }
 .tabbar button.on { color: var(--text); }
 .photo-prev { width: 100%; max-height: 260px; object-fit: cover; border-radius: var(--r); margin-top: 12px; }
@@ -70,3 +70,36 @@
 .sound-gate { position: fixed; z-index: 20; left: 12px; right: 12px; top: calc(68px + env(safe-area-inset-top)); display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 10px 16px; border-radius: 14px; background: #d63333; color: #fff; font-weight: 700; font-size: 1rem; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 .sound-gate .i { width: 22px; height: 22px; flex: none; }
 @media (min-width: 760px) { .sound-gate { right: auto; width: 420px; } }
+
+/* ---------- Trips and Money ---------- */
+.page-title { font-size: 1.75rem; font-weight: 800; letter-spacing: -.01em; margin: 4px 0 6px; }
+.owed-card { display: grid; gap: 4px; margin-top: 10px; padding: 18px; border-radius: 18px; background: var(--ink, #0d121b); color: #fff; }
+.owed-card b { font-size: 2.25rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.owed-card .hint { color: rgba(255,255,255,.75); }
+.stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.stat { display: grid; gap: 2px; padding: 12px; border-radius: 14px; background: var(--card); }
+.stat b { font-size: 1.125rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--text-2); font-size: .875rem; line-height: 1.25; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.list.trips { margin-top: 8px; }
+.list.trips > li { padding: 0; border: 0; }
+.day-head { padding: 16px 0 6px !important; color: var(--text-2); font-weight: 700; font-size: .875rem; text-transform: uppercase; letter-spacing: .05em; }
+.trip { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 72px; padding: 12px; margin-bottom: 8px; border-radius: 14px; background: var(--card); color: var(--text); text-align: left; }
+.trip .grow { display: grid; gap: 2px; min-width: 0; }
+.trip .grow b, .trip .grow .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trip-route { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--bg); color: var(--text); }
+.trip-route .i { width: 22px; height: 22px; }
+.trip-pay { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+.stops { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 14px; position: relative; }
+.stops li { display: flex; gap: 12px; }
+.stops li > span:last-child { display: grid; gap: 2px; }
+.stops .label { color: var(--text-2); font-size: .875rem; font-weight: 600; }
+.dot-stop { flex: none; width: 14px; height: 14px; margin-top: 4px; border-radius: 4px; background: #0d121b; }
+.dot-stop.drop { border-radius: 50%; background: #d63333; }
+.kv-list { margin: 16px 0 0; display: grid; gap: 8px; }
+.kv-list div { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.kv-list dt { color: var(--text-2); }
+.kv-list dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (prefers-color-scheme: dark) { .owed-card { background: #1b2230; } .dot-stop { background: #e8ebf0; } }
+.list .kv:has(.pay-acts) { flex-wrap: wrap; }
+.pay-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; margin-top: 10px; }

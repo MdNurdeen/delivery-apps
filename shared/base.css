@@ -123,3 +123,6 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 .pw-eye .i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .pw-eye.on { color: var(--text, #0d121b); }
 .pw-eye.on .i path { stroke-dasharray: 2 2; }
+.or-line { display: flex; align-items: center; gap: 12px; margin: 18px 0 12px; color: var(--text-2, #5b6474); font-size: .875rem; }
+.or-line::before, .or-line::after { content: ""; flex: 1; height: 1px; background: var(--line, #e3e6ec); }
+.btn-google { display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--bg, #fff); box-shadow: inset 0 0 0 1.5px var(--line, #e3e6ec); }

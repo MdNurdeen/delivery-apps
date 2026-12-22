@@ -1,16 +1,61 @@
 /* Delivery admin — Noor approves, rejects and suspends delivery companies. */
 "use strict";
-const VERSION = "0.3.2";
+const VERSION = "0.4.0";
 const D = window.Delivery, { esc, money, day, icon, toast, sheet, closeSheet, authHtml, bindAuth } = window.DUI;
-const S = { authMode: "signin", error: "", notice: "", tab: "pending", list: null, loadError: "", notAdmin: false, busy: "" };
+const S = { authMode: "signin", error: "", notice: "", tab: "overview", ov: null, ovError: "", list: null, loadError: "", notAdmin: false, busy: "" };
 const $ = (id) => document.getElementById(id);
-const TABS = [["pending", "Waiting"], ["approved", "Approved"], ["other", "Stopped"]];
+const TABS = [["overview", "Overview"], ["pending", "Waiting"], ["approved", "Approved"], ["other", "Stopped"]];
+const JOB_ST = { new: "Needs a driver", offering: "Offering", assigned: "Assigned", at_restaurant: "At restaurant", picked_up: "On the way", delivered: "Delivered", cancelled: "Cancelled", cannot_cover: "Not covered" };
 const STATUS = { pending: ["Waiting for you", "amber"], approved: ["Approved", "green"], rejected: ["Rejected", "red"], suspended: ["Suspended", "red"] };
 
+const missing = (e) => /could not find|does not exist|schema cache/i.test(e.message);
 async function load() {
   try { S.list = await D.rpc("admin_list_companies", { p_status: null }); S.loadError = ""; S.notAdmin = false; }
   catch (e) { if (/cannot do that|not allowed|admin/i.test(e.message)) S.notAdmin = true; else S.loadError = e.message; }
-  render();
+  if (!S.notAdmin && S.tab === "overview") {
+    try { S.ov = await D.rpc("admin_overview"); S.ovError = ""; } catch (e) { S.ovError = missing(e) ? "The overview is being set up. Check back soon." : e.message; }
+  }
+  if (!document.getElementById("sheetBg")) render();
+}
+function jobRow(j, showCo) {
+  return `<li class="kv"><span><b>${esc(j.order_code)}</b> · ${esc(j.restaurant)}${showCo ? ` → ${esc(j.company)}` : ""}<br>
+    <span class="hint">${esc(day(j.at))}${j.driver ? " · " + esc(j.driver) : ""}</span></span>
+    <span class="num">${esc(JOB_ST[j.status] || j.status)}<br><span class="hint">${money(j.price_cents || 0)}</span></span></li>`;
+}
+function overviewHtml() {
+  const o = S.ov;
+  if (S.ovError) return `<p class="empty">${esc(S.ovError)}</p>`;
+  if (!o) return `<p class="empty">Loading…</p>`;
+  const co = o.companies || {};
+  const tile = (n, l, warn) => `<div class="tile ${warn ? "warn" : ""}"><b>${n}</b><span>${l}</span></div>`;
+  return `<div class="tiles">
+      ${tile(co.pending || 0, "Companies waiting", co.pending)}
+      ${tile(co.approved || 0, "Companies approved")}
+      ${tile(o.restaurants || 0, "Restaurants connected")}
+      ${tile(`${o.drivers_online || 0}<small> / ${o.drivers || 0}</small>`, "Drivers online now")}
+      ${tile(o.open_jobs || 0, "Jobs in progress")}
+      ${tile(o.waiting_jobs || 0, "Jobs without a driver", o.waiting_jobs)}
+      ${tile(o.jobs_today || 0, "Jobs today")}
+      ${tile(o.delivered_7d || 0, "Delivered, last 7 days")}
+      ${tile(money(o.value_7d_cents || 0), "Delivery fees, last 7 days")}
+      ${tile(o.problems_7d || 0, "Cancelled or not covered, 7 days", o.problems_7d)}
+    </div>
+    <h2 style="margin-top:24px">Latest jobs</h2>
+    <ul class="list">${(o.recent || []).map((j) => jobRow(j, true)).join("") || `<li class="empty">No jobs yet.</li>`}</ul>`;
+}
+async function detailSheet(id) {
+  const c = S.list.find((x) => x.id === id); if (!c) return;
+  sheet(`<h2>${esc(c.name)}</h2><p class="sub">Loading…</p>`);
+  let d;
+  try { d = await D.rpc("admin_company_detail", { p_company: id }); }
+  catch (e) { sheet(`<h2>${esc(c.name)}</h2><p class="sub">${esc(missing(e) ? "Company details are being set up. Check back soon." : e.message)}</p>`); return; }
+  sheet(`<h2>${esc(c.name)}</h2><p class="sub">${esc(c.contact_name)} · ${esc(c.contact_email)}</p>
+    <h3 class="sub-h">Drivers (${d.drivers.length})</h3>
+    <ul class="list">${d.drivers.map((x) => `<li class="kv"><span>${esc(x.name)}</span><span class="badge ${x.online ? "green" : ""}">${x.online ? "Online" : x.joined ? (x.status === "paused" ? "Paused" : "Offline") : "Invited"}</span></li>`).join("") || `<li class="empty">No drivers yet.</li>`}</ul>
+    <h3 class="sub-h">Restaurants (${d.restaurants.length})</h3>
+    <ul class="list">${d.restaurants.map((x) => `<li class="kv"><span>${esc(x.name)}${x.since ? `<br><span class="hint">since ${esc(day(x.since))}</span>` : ""}</span><span class="badge ${x.status === "connected" ? "green" : x.status === "requested" ? "amber" : "red"}">${esc(x.status === "connected" ? "Connected" : x.status === "requested" ? "Asked to connect" : x.status === "declined" ? "Declined" : "Ended")}</span></li>`).join("") || `<li class="empty">No restaurants yet.</li>`}</ul>
+    <h3 class="sub-h">Latest jobs</h3>
+    <ul class="list">${d.jobs.map((j) => jobRow(j, false)).join("") || `<li class="empty">No jobs yet.</li>`}</ul>`);
 }
 function shown() {
   const l = S.list || [];
@@ -30,7 +75,7 @@ function companyHtml(c) {
     ${c.status_reason ? `<p class="note">${esc(c.status_reason)}</p>` : ""}
     <div class="chips">${(c.areas || []).map((a) => `<span class="badge">${esc(a)}</span>`).join("") || `<span class="muted">No areas</span>`}</div>
     <div class="stats"><span><b>${c.drivers}</b> drivers</span><span><b>${c.restaurants}</b> restaurants</span><span><b>${c.jobs_7d}</b> jobs this week</span></div>
-    <div class="contact"><a class="btn btn-s" href="mailto:${esc(c.contact_email)}">Email</a>${c.contact_phone ? `<a class="btn btn-s" href="tel:${esc(c.contact_phone.replace(/[^+0-9]/g, ""))}">Call</a>` : ""}</div>
+    <div class="contact"><button class="btn btn-s" data-detail="${esc(c.id)}" type="button">Details</button><a class="btn btn-s" href="mailto:${esc(c.contact_email)}">Email</a>${c.contact_phone ? `<a class="btn btn-s" href="tel:${esc(c.contact_phone.replace(/[^+0-9]/g, ""))}">Call</a>` : ""}</div>
     <div class="switch"><span class="grow"><b>Free for launch</b><br><span class="hint">No platform fee while this is on.</span></span>
       <button class="sw ${c.launch_free ? "on" : ""}" data-free="${esc(c.id)}" type="button" role="switch" aria-checked="${!!c.launch_free}" aria-label="Free for launch, ${esc(c.name)}" ${S.busy ? "disabled" : ""}></button></div>
     <div class="btn-row">
@@ -49,22 +94,24 @@ function render() {
       <p class="version">Delivery admin · v${VERSION}</p></div>`;
     $("outBtn").onclick = () => { D.signOut(); S.notAdmin = false; render(); }; return;
   }
-  const counts = { pending: 0, approved: 0, other: 0 };
+  const counts = { overview: 0, pending: 0, approved: 0, other: 0 };
   (S.list || []).forEach((c) => { counts[c.status === "pending" ? "pending" : c.status === "approved" ? "approved" : "other"]++; });
   const list = shown();
   r.innerHTML = `<div class="wrap">
-    <div class="top"><span class="brand-mark">${icon("car")}</span><h1 class="grow">Delivery companies</h1>
+    <div class="top"><span class="brand-mark">${icon("car")}</span><h1 class="grow">${S.tab === "overview" ? "Delivery platform" : "Delivery companies"}</h1>
       <button class="icon-btn" id="menuBtn" type="button" aria-label="Account">${icon("menu")}</button></div>
     <div class="seg" role="tablist">${TABS.map(([k, l]) => `<button class="${S.tab === k ? "on" : ""}" data-tab="${k}" type="button" role="tab" aria-selected="${S.tab === k}">${l}${counts[k] ? " " + counts[k] : ""}</button>`).join("")}</div>
     ${S.loadError ? `<div class="note note-err" role="alert">${esc(S.loadError)} <button class="btn btn-s" id="retryBtn" type="button">Try again</button></div>` : ""}
-    ${S.list === null && !S.loadError ? `<p class="empty">Loading…</p>`
+    ${S.tab === "overview" ? overviewHtml()
+      : S.list === null && !S.loadError ? `<p class="empty">Loading…</p>`
       : list.length ? list.map(companyHtml).join("")
       : `<p class="empty">${S.tab === "pending" ? "No companies are waiting." : "None here."}</p>`}
     <p class="version">Delivery admin · v${VERSION}</p></div>`;
   bind();
 }
 function bind() {
-  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; render(); });
+  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; render(); if (S.tab === "overview") load(); });
+  document.querySelectorAll("[data-detail]").forEach((b) => b.onclick = () => detailSheet(b.dataset.detail));
   const rb = $("retryBtn"); if (rb) rb.onclick = load;
   $("menuBtn").onclick = () => {
     sheet(`<h2>Account</h2><p class="sub">${esc(D.email())}</p><button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:16px">Sign out</button>`);
@@ -104,6 +151,7 @@ async function setStatus(id, status, reason) {
   S.busy = ""; render();
 }
 
+{ const le = D.linkError && D.linkError(); if (le) S.error = le; }
 const link = D.takeLinkSession();
 if (link && link.type === "recovery") window.DUI.recoveryScreen($("root"), () => { render(); load(); });
 else { render(); if (D.signedIn()) load(); }
