@@ -1,6 +1,6 @@
 /* Delivery admin — Noor approves, rejects and suspends delivery companies. */
 "use strict";
-const VERSION = "0.4.5";
+const VERSION = "0.4.6";
 const D = window.Delivery, { esc, money, day, icon, toast, sheet, closeSheet, authHtml, bindAuth } = window.DUI;
 const S = { authMode: "signin", error: "", notice: "", tab: "overview", ov: null, ovError: "", list: null, loadError: "", notAdmin: false, busy: "" };
 const $ = (id) => document.getElementById(id);

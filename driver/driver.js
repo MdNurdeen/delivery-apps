@@ -2,7 +2,7 @@
    deliver with proof, and see what the company owes. The customer's phone
    number never reaches this app. */
 "use strict";
-const VERSION = "0.4.5";
+const VERSION = "0.4.6";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -278,6 +278,55 @@ function showMap(on) {
 }
 function sheetH() { const w = document.querySelector(".dsheet-wrap"); return w ? Math.round(window.innerHeight - w.getBoundingClientRect().top) : 0; }
 function pinEl(cls, html, label) { const e = document.createElement("div"); e.className = cls; e.innerHTML = html || ""; e.setAttribute("aria-label", label); e.title = label; return e; }
+
+/* ---------- turn-by-turn: road route + next-turn banner (OSRM, same service as Roadmate) ---------- */
+const RT = { key: "", coords: null, steps: [], idx: 1, at: 0, busy: false, fail: 0 };
+const metres = (a, b) => { const R = 6371000, r = Math.PI / 180, dLa = (b[1] - a[1]) * r, dLo = (b[0] - a[0]) * r;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+const distTxt = (m) => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + " km" : (m >= 100 ? Math.round(m / 50) * 50 : Math.max(10, Math.round(m / 10) * 10)) + " m";
+function turnText(st) {
+  const m = st.maneuver || {}, mod = (m.modifier || "").replace("sharp ", "sharp ").replace("slight ", "slight "), road = st.name ? " onto " + st.name : "";
+  switch (m.type) {
+    case "arrive": return "Arrive at the destination";
+    case "depart": return "Head " + (m.bearing_after != null ? ["north","northeast","east","southeast","south","southwest","west","northwest"][Math.round(m.bearing_after / 45) % 8] : "out") + road;
+    case "roundabout": case "rotary": return "At the roundabout, take exit " + (m.exit || 1) + road;
+    case "merge": return "Merge" + (mod ? " " + mod : "") + road;
+    case "on ramp": return "Take the ramp" + (mod ? " on the " + mod.replace("slight ", "") : "") + road;
+    case "off ramp": return "Take the exit" + (mod ? " on the " + mod.replace("slight ", "") : "") + road;
+    case "fork": return "Keep " + (mod.includes("left") ? "left" : "right") + " at the fork" + road;
+    case "end of road": return "At the end of the road, turn " + (mod || "") + road;
+    case "continue": case "new name": return (mod && mod !== "straight" ? "Keep " + mod : "Continue straight") + road;
+    default: return mod === "uturn" ? "Make a U-turn" + road : mod === "straight" ? "Continue straight" + road : "Turn " + (mod || "") + road;
+  }
+}
+const ARROW = { left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6", straight: "M12 19V5M6 11l6-6 6 6", uturn: "M8 20V9a4 4 0 0 1 8 0v4M12 16l4 4 4-4" };
+function arrowFor(st) { const m = (st && st.maneuver) || {}, mod = m.modifier || "straight";
+  const k = m.type === "arrive" ? "straight" : mod.includes("uturn") ? "uturn" : mod.includes("left") ? "left" : mod.includes("right") ? "right" : "straight";
+  return `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ARROW[k]}"/></svg>`; }
+async function fetchRoute(key, a, b) {
+  if (RT.busy) return; RT.busy = true;
+  try {
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a[0]},${a[1]};${b[0]},${b[1]}?overview=full&geometries=geojson&steps=true`);
+    const j = await r.json(); const rt = j && j.routes && j.routes[0];
+    if (!rt) throw new Error("no route");
+    RT.key = key; RT.coords = rt.geometry.coordinates; RT.steps = (rt.legs[0] && rt.legs[0].steps) || []; RT.idx = 1; RT.at = Date.now(); RT.fail = 0;
+    RT.total = rt.distance; RT.secs = rt.duration;
+  } catch (e) { RT.fail++; RT.at = Date.now(); }
+  RT.busy = false; drawMap();
+}
+function offRoute(here) {
+  if (!RT.coords) return true; let best = Infinity;
+  for (let i = 0; i < RT.coords.length; i += Math.max(1, Math.floor(RT.coords.length / 400))) best = Math.min(best, metres(here, RT.coords[i]));
+  return best > 80;
+}
+function updateTurn(here, dest) {
+  const el = document.getElementById("turnBar"); if (!el) return;
+  if (!here || !RT.coords || !RT.steps.length) { el.hidden = true; return; }
+  while (RT.idx < RT.steps.length - 1 && metres(here, RT.steps[RT.idx].maneuver.location) < 25) RT.idx++;
+  const st = RT.steps[Math.min(RT.idx, RT.steps.length - 1)], d = metres(here, st.maneuver.location), left = metres(here, dest);
+  el.hidden = false;
+  el.innerHTML = `<span class="turn-ico">${arrowFor(st)}</span><span class="grow"><b>${esc(distTxt(d))}</b><span>${esc(turnText(st))}</span></span><span class="turn-left">${esc(distTxt(left))}<br><span>to go</span></span>`;
+}
 function drawMap() {
   if (!dmap || !dmap.loaded()) return;
   const me = S.me || {}, pos = S.pos;
@@ -294,18 +343,28 @@ function drawMap() {
     const p = j.pickup || {}, d = j.dropoff || {}, toCustomer = j.status === "picked_up";
     if (p.lat != null && !toCustomer) jobMks.push(new maplibregl.Marker({ element: pinEl("jpin shop", icon("store"), p.name || "Restaurant") }).setLngLat([p.lng, p.lat]).addTo(dmap));
     if (d.lat != null) jobMks.push(new maplibregl.Marker({ element: pinEl("jpin drop", icon("pin"), "Customer") }).setLngLat([d.lng, d.lat]).addTo(dmap));
-    const a = toCustomer ? (pos || null) : (pos || null), b = toCustomer ? d : p;
-    if (a && b.lat != null) line.features.push({ type: "Feature", geometry: { type: "LineString", coordinates: [[a.lng, a.lat], [b.lng, b.lat]] }, properties: {} });
+    const a = pos || null, b = toCustomer ? d : p;
+    if (a && b.lat != null) {
+      const here = [a.lng, a.lat], dest = [b.lng, b.lat], rkey = j.id + ":" + toCustomer;
+      const stale = RT.key !== rkey || (offRoute(here) && Date.now() - RT.at > 15000);
+      if (stale && !RT.busy && (RT.fail < 3 || Date.now() - RT.at > 60000)) fetchRoute(rkey, here, dest);
+      const road = RT.key === rkey && RT.coords;
+      line.features.push({ type: "Feature", geometry: { type: "LineString", coordinates: road ? RT.coords : [here, dest] }, properties: { road: road ? 1 : 0 } });
+      updateTurn(road ? here : null, dest);
+    } else updateTurn(null);
     const key = j.id + ":" + toCustomer;
     if (fittedJob !== key) {
       const bb = new maplibregl.LngLatBounds();
       if (pos) bb.extend([pos.lng, pos.lat]); if (p.lat != null && !toCustomer) bb.extend([p.lng, p.lat]); if (d.lat != null) bb.extend([d.lng, d.lat]);
       if (!bb.isEmpty()) { dmap.fitBounds(bb, { padding: { top: 100, bottom: sheetH() + 40, left: 50, right: 50 }, maxZoom: 15, duration: 600 }); fittedJob = key; }
     }
-  } else if (pos && !centredMe) { dmap.jumpTo({ center: [pos.lng, pos.lat], zoom: 14, padding: { top: 60, bottom: sheetH(), left: 0, right: 0 } }); centredMe = true; }
+  } else { updateTurn(null); }
+  if (!j && pos && !centredMe) { dmap.jumpTo({ center: [pos.lng, pos.lat], zoom: 14, padding: { top: 60, bottom: sheetH(), left: 0, right: 0 } }); centredMe = true; }
   if (src) src.setData(line);
   else { dmap.addSource("leg", { type: "geojson", data: line });
-    dmap.addLayer({ id: "leg", type: "line", source: "leg", paint: { "line-color": "#0d121b", "line-width": 3, "line-dasharray": [1.5, 1.5] } }); }
+    dmap.addLayer({ id: "leg-road", type: "line", source: "leg", filter: ["==", ["get", "road"], 1], layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#ffb21a", "line-width": 7 } });
+    dmap.addLayer({ id: "leg", type: "line", source: "leg", filter: ["!=", ["get", "road"], 1], paint: { "line-color": "#0d121b", "line-width": 3, "line-dasharray": [1.5, 1.5] } }); }
 }
 
 function render() {
@@ -333,6 +392,7 @@ function render() {
       <header class="dtop"><button class="circ" id="menuBtn" type="button" aria-label="Account">${icon("menu")}</button>
         <span class="pill-status"><span class="dot ${me.online ? "green" : ""}" aria-hidden="true"></span><span class="grow">${me.online ? "Online" : "Offline"} · ${esc(me.company)}</span></span>
         ${callBtn("circ")}</header>
+      <div class="turn-bar" id="turnBar" role="status" aria-live="polite" hidden></div>
       <div class="dsheet-wrap"><button class="circ locate" id="locBtn" type="button" aria-label="Show where I am">${icon("pin")}</button>
         <section class="dsheet"><span class="handle" aria-hidden="true"></span>${S.loadError ? `<div class="note note-err" role="alert">${esc(S.loadError)}</div>` : ""}
           ${jobsView()}<p class="version">Driver · v${VERSION}</p></section></div></div>${tabs}`;
