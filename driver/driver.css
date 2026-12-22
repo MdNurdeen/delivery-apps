@@ -48,7 +48,7 @@ h2.first { margin: 4px 0 8px; }
 .turn-bar[hidden] { display: none; }
 .turn-bar b { display: block; font-size: 24px; line-height: 1.1; font-weight: 700; }
 .turn-bar .grow span { font-size: 17px; line-height: 1.25; font-weight: 500; }
-.turn-ico { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 12px; background: #ffb21a; color: #14100a; }
+.turn-ico { display: grid; place-items: center; flex: none; width: 52px; height: 52px; border-radius: 12px; background: var(--co, #ffb21a); color: var(--onco, #14100a); }
 .turn-ico .i { width: 34px; height: 34px; stroke-width: 2.7; }
 @media (prefers-color-scheme: dark) { .turn-bar { background: #1f2734; } }
 
@@ -73,7 +73,7 @@ h2.first { margin: 4px 0 8px; }
 .timer-row { margin-top: 6px; }
 .timer-row b { min-width: 40px; text-align: right; }
 .prog { flex: 1; height: 6px; overflow: hidden; border-radius: 3px; background: var(--card-3); }
-.prog i { display: block; height: 100%; background: var(--amber); }
+.prog i { display: block; height: 100%; background: var(--co, var(--amber)); }
 
 /* pages */
 .hd { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 6px; max-width: var(--col); min-height: calc(52px + var(--safe-t)); margin: 0 auto; padding: var(--safe-t) 16px 0; background: var(--bg); }
@@ -108,7 +108,7 @@ h2.first { margin: 4px 0 8px; }
 /* restaurant, customer, finish */
 .code { margin: 14px 0 10px; padding: 18px 8px 16px; border-radius: 16px; background: var(--card); text-align: center; }
 .code b { display: block; font-size: clamp(38px, 14vw, 54px); line-height: 1.25; font-weight: 700; letter-spacing: .03em; overflow-wrap: anywhere; }
-.code u { text-decoration-color: var(--amber); text-decoration-thickness: 5px; text-underline-offset: 7px; }
+.code u { text-decoration-color: var(--co, var(--amber)); text-decoration-thickness: 5px; text-underline-offset: 7px; }
 .addr { font-size: 24px; font-weight: 700; }
 .ask { margin: 12px 0; }
 .photo-prev, .photo-full { display: block; width: 100%; border-radius: 14px; background: var(--card); }
@@ -127,7 +127,7 @@ h2.first { margin: 4px 0 8px; }
 .bars { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; align-items: end; height: 112px; margin-top: 12px; }
 .bars div { display: grid; justify-items: center; align-content: end; gap: 4px; height: 100%; color: var(--text-2); font-size: 12px; font-weight: 600; }
 .bars i { display: block; width: 100%; border-radius: 5px 5px 2px 2px; background: var(--card-3); }
-.bars .on { color: var(--text); } .bars .on i { background: var(--amber); }
+.bars .on { color: var(--text); } .bars .on i { background: var(--co, var(--amber)); }
 .day-head { padding: 16px 0 4px; font-weight: 700; }
 .proof { position: relative; display: grid; place-items: center; width: 100%; height: 180px; overflow: hidden; border-radius: 14px; background: var(--card); }
 .proof img { width: 100%; height: 100%; object-fit: cover; object-position: center 80%; }
@@ -137,8 +137,8 @@ h2.first { margin: 4px 0 8px; }
 .face { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 50%; background: var(--card); font-weight: 700; }
 
 /* map markers */
-.carpin { display: grid; place-items: center; width: 44px; height: 44px; border: 3px solid #fff; border-radius: 50%; background: #ffb21a; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
-.carpin svg { width: 22px; height: 22px; fill: #14100a; }
+.carpin { display: grid; place-items: center; width: 44px; height: 44px; border: 3px solid #fff; border-radius: 50%; background: var(--co, #ffb21a); color: var(--onco, #14100a); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.carpin svg { width: 22px; height: 22px; fill: var(--onco, #14100a); }
 .jpin { display: grid; place-items: center; width: 34px; height: 34px; border: 2.5px solid #fff; border-radius: 10px; background: #0d121b; color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
 .jpin.drop { border-radius: 50%; background: #d63333; }
 .jpin .i { width: 17px; height: 17px; }
@@ -164,7 +164,7 @@ h2.first { margin: 4px 0 8px; }
 /* sign in, location help */
 .signin .wrap { padding: 8px 0 4px; } .signin .brand { margin-bottom: 12px; } .signin h1 { font-size: 22px; margin-bottom: 4px; }
 .steps { margin: 12px 0 0; padding-left: 22px; display: grid; gap: 10px; font-size: 16px; line-height: 1.45; }
-.steps li::marker { font-weight: 700; color: var(--amber); }
+.steps li::marker { font-weight: 700; color: var(--co, var(--amber)); }
 
 @media (min-width: 760px) {
   .panel, .turn-bar, .pop, .topbar { right: auto; width: 420px; }

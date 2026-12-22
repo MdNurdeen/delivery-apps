@@ -512,7 +512,8 @@ function joinView() {
 let dmap = null, dmapEl = null, mapReady = false, meMk = null, jobMks = [], pinKey = "", proofMap = null;
 const CAM = { key: "", follow: true };   // follow = the map moves with the driver; dragging it pauses that
 const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-const TO_SHOP = dark ? "#eef1f6" : "#0d121b", TO_CUST = "#ffb21a";   // navy would vanish on the night map
+const TO_SHOP = dark ? "#eef1f6" : "#0d121b";   // navy would vanish on the night map
+const toCust = () => colourOf(S.me && S.me.color)[dark ? 3 : 0];   // the way to the customer is in the company's colour
 const mapStyle = () => `https://tiles.openfreemap.org/styles/${dark ? "dark" : "positron"}`;
 /* Quieter map: no business dots, and roads that can be seen at night. */
 function calm(m) {
@@ -648,11 +649,11 @@ function drawMap() {
     /* a new way: at once for a new leg, in a few seconds after a missed turn, slower if the service is failing */
     if (!RT.busy && (RT.key !== key || (RT.fail ? age > (RT.fail < 3 ? 3000 : 60000) : off > 80 && age > (off > 300 ? 3000 : 6000)))) fetchRoute(RT, key, here, dest);
     if (off > 300) g = null;   // too far away for the old turns to mean anything
-    add(g ? g.ahead : [here, dest], toCustomer ? TO_CUST : TO_SHOP, g ? 1 : 0);
+    add(g ? g.ahead : [here, dest], toCustomer ? toCust() : TO_SHOP, g ? 1 : 0);
   }
   if (view === "new" && shop && drop) {
     if (R2.key !== j.id && !R2.busy) fetchRoute(R2, j.id, shop, drop);
-    add(R2.key === j.id && R2.coords || [shop, drop], TO_CUST, R2.key === j.id && R2.coords ? 1 : 0);
+    add(R2.key === j.id && R2.coords || [shop, drop], toCust(), R2.key === j.id && R2.coords ? 1 : 0);
   }
   dmap.getSource("legs").setData({ type: "FeatureCollection", features: lines });
   if (view === "drive" && here && dest) showTurn(g);
@@ -696,7 +697,7 @@ const TABS = [["jobs", "map", "Drive"], ["money", "money", "Earnings"], ["accoun
 const tabbar = () => `<nav class="tabbar">${TABS.map(([k, i, l]) => `<button class="${S.tab === k ? "on" : ""}" data-tab="${k}" type="button">${icon(i)}${l}</button>`).join("")}</nav>`;
 let lastHtml = "";
 /* Nothing is touched when nothing changed, so the 8-second refresh never eats a tap or moves the page. */
-/* The main buttons take the colour of the company the driver is working for. Route lines, chats and warnings keep their own. */
+/* The main buttons, the arrow and the way to the customer take the colour of the company the driver is working for. Chats and warnings keep their own. */
 function paintCo() { const c = colourOf(S.me && D.signedIn() ? S.me.color : ""), r = document.documentElement.style; r.setProperty("--co", c[0]); r.setProperty("--onco", c[1]); }
 function paint(html, after) {
   if (html === lastHtml) return;
@@ -871,8 +872,8 @@ async function finish() {
   f.saving = false; S.busy = ""; lastHtml = ""; render(); scrollTo(0, 0); refresh();
 }
 /* ---------- chats ----------
-   Three conversations that must never be mistaken for each other. Colours match the route lines:
-   restaurant navy, customer yellow, dispatch green. The role is the title, each has its own facts
+   Three conversations that must never be mistaken for each other. Their colours never change with
+   the company: restaurant navy, customer yellow, dispatch green. The role is the title, each has its own facts
    under it, and the send button says who gets it. */
 const PARTIES = ["customer", "restaurant", "dispatch"];
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
