@@ -119,3 +119,11 @@
 /* Location help sheet (Go online) */
 .steps { margin: 12px 0 0; padding-left: 22px; display: grid; gap: 10px; font-size: 16px; line-height: 1.45; }
 .steps li::marker { font-weight: 700; color: var(--amber, #f5a524); }
+
+/* Offer card: pay and distance first */
+.offer-top { display: flex; align-items: baseline; gap: 14px; margin-top: 8px; }
+.offer-top .pay { font-size: 28px; }
+.offer-km { font-size: 20px; font-weight: 700; }
+.offer-route { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.offer-route li { display: grid; gap: 2px; font-size: 16px; }
+.offer-route .label { font-size: 14px; opacity: .75; }

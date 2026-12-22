@@ -2,7 +2,7 @@
    deliver with proof, and see what the company owes. The customer's phone
    number never reaches this app. */
 "use strict";
-const VERSION = "0.4.10";
+const VERSION = "0.4.11";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -10,8 +10,15 @@ const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: fals
 
 /* ---------- data ---------- */
 async function loadMe() {
-  try { S.me = await D.rpc("driver_me"); S.notDriver = false; S.loadError = ""; S.newCode = false; try { localStorage.removeItem(JOINED); } catch (e) {} }
-  catch (e) { if (/active driver|cannot do that/i.test(e.message)) { S.notDriver = true; S.me = null; } else S.loadError = e.message; }
+  try { S.me = await D.rpc("driver_me"); S.notDriver = false; S.paused = null; S.loadError = ""; S.newCode = false; try { localStorage.removeItem(JOINED); } catch (e) {} }
+  catch (e) {
+    if (/active driver|cannot do that/i.test(e.message)) {
+      S.me = null;
+      /* Paused by the company is not "not a driver" (Muse #9): show who paused them, not the join screen. */
+      try { const st = await D.rpc("driver_standing"); S.paused = st && st.status === "paused" ? st : null; } catch (er) { S.paused = null; }
+      S.notDriver = !S.paused;
+    } else S.loadError = e.message;
+  }
 }
 async function loadJobs() {
   try { S.jobs = await D.rpc("driver_jobs"); S.loadError = ""; } catch (e) { S.loadError = e.message; }
@@ -154,10 +161,11 @@ function currentJob(j) {
   const toCustomer = j.status === "picked_up";
   let body = "";
   if (!j.seen && j.status === "assigned") {
-    body = `<p class="step-label">New job</p>
-      <div class="place"><b>${esc(p.name)}</b><span>${esc(p.address || "")}</span></div>
-      ${j.ready_at ? `<p class="hint" style="margin-top:6px">${esc(readyLine(j))}</p>` : ""}
-      ${payChip(j)}
+    body = `<p class="step-label">New job · ${esc(j.order_code)}</p>
+      <div class="offer-top">${payChip(j)}<span class="offer-km">${j.distance_km ? `${Number(j.distance_km).toFixed(1)} km` : "Distance unknown"}</span></div>
+      <ol class="offer-route">
+        <li><span class="label">Pick up</span><b>${esc(p.name)}</b><span class="hint">${esc(p.address || "")}</span>${j.ready_at ? `<span class="hint">${esc(readyLine(j))}</span>` : ""}</li>
+        <li><span class="label">Deliver to</span><b>${esc(d.address || "")}</b></li></ol>
       <button class="btn btn-go btn-block got-it" data-act="gotit" type="button" style="margin-top:16px">Got it</button>`;
   } else if (!toCustomer) {
     const here = j.status === "at_restaurant";
@@ -188,10 +196,14 @@ function currentJob(j) {
 }
 function offerHtml(o) {
   const left = Math.max(0, Math.round((new Date(o.expires_at).getTime() - Date.now()) / 1000));
+  /* Pay and distance first, then where from and where to (Muse #6). */
+  const to = [o.dropoff_street, o.dropoff_area].filter(Boolean).join(", ") || "nearby";
   return `<section class="offer" data-offer="${esc(o.id)}">
-    <div class="row"><b class="grow">New job offer</b><span class="timer" data-expires="${esc(o.expires_at)}">${left}s</span></div>
-    <div class="place" style="margin-top:6px"><b>${esc(o.pickup_name)}</b><span>To ${esc(o.dropoff_area || "nearby")}${o.distance_km ? ` · ${Number(o.distance_km).toFixed(1)} km` : ""}</span></div>
-    ${payChip(o)}
+    <div class="row"><b class="grow">New job${o.order_code ? " · " + esc(o.order_code) : ""}</b><span class="timer" data-expires="${esc(o.expires_at)}">${left}s</span></div>
+    <div class="offer-top">${payChip(o)}<span class="offer-km">${o.distance_km ? `${Number(o.distance_km).toFixed(1)} km` : "Distance unknown"}</span></div>
+    <ol class="offer-route">
+      <li><span class="label">Pick up</span><b>${esc(o.pickup_name)}</b>${o.ready_at ? `<span class="hint">${esc(readyLine(o))}</span>` : ""}</li>
+      <li><span class="label">Deliver to</span><b>${esc(to)}</b></li></ol>
     <div class="btn-row"><button class="btn btn-s" data-offer-no="${esc(o.id)}" type="button">Pass</button>
       <button class="btn btn-go" data-offer-yes="${esc(o.id)}" type="button">Take it</button></div></section>`;
 }
@@ -400,6 +412,17 @@ function render() {
     $("againBtn").onclick = async () => { await refresh(); if (S.notDriver) toast("Still waiting for approval."); };
     $("codeBtn").onclick = () => { S.newCode = true; render(); };
     $("outBtn").onclick = () => { D.signOut(); S.notDriver = false; render(); };
+    return;
+  }
+  if (S.paused) {
+    const p = S.paused;
+    r.innerHTML = `<div class="wrap"><div class="offline-hero"><h2>Paused by ${esc(p.company)}</h2>
+      <p class="sub">You can't go online or get jobs until ${esc(p.company)} turns you back on. You keep your account and your trips; you don't need a new code.</p>
+      ${p.company_phone ? `<a class="btn btn-s btn-block" href="tel:${esc(tel(p.company_phone))}" style="margin-top:14px">${icon("phone")}Call ${esc(p.company)}</a>` : ""}
+      <button class="btn btn-go btn-block" id="pausedAgain" type="button" style="margin-top:10px">Check again</button>
+      <button class="btn btn-s btn-block" id="pausedOut" type="button" style="margin-top:10px">Sign out (${esc(D.email())})</button></div></div>`;
+    $("pausedAgain").onclick = async () => { await refresh(); if (S.paused) toast("Still paused."); };
+    $("pausedOut").onclick = () => { D.signOut(); S.paused = null; S.notDriver = false; render(); };
     return;
   }
   if (S.notDriver) { r.innerHTML = joinView(); bindJoin(); return; }
