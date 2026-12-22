@@ -203,7 +203,9 @@ h2.first { margin: 4px 0 8px; }
 .pop.talk { padding: 0; overflow: hidden; } .phead { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 14px; background: var(--pc); color: var(--po); text-align: left; } .phead .ell { max-width: 50%; font-size: 14px; }
 .pmsg { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding: 11px 14px 0; font-size: 18px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; } .pbtns { gap: 8px; padding: 11px 6px 11px 14px; } .sendq { background: var(--pc); color: var(--po); }
 /* companies */
-.co-pill { max-width: calc(100vw - 86px); } .co-pill .i { width: 18px; height: 18px; flex: none; color: var(--text-2); }
+.cob { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; font-weight: 700; font-size: 17px; line-height: 1; } .cob.sm { width: 28px; height: 28px; border-radius: 9px; font-size: 14px; margin-left: -7px; }
+.btn-go { background: var(--co, var(--amber)); color: var(--onco, var(--on-amber)); }
+.pill { white-space: nowrap; } .topbar > .pill { flex: none; } .topbar > .co-pill { flex: 0 1 auto; min-width: 0; } .co-pill { max-width: calc(100vw - 86px); } .co-pill .i { width: 18px; height: 18px; flex: none; color: var(--text-2); }
 .cos { margin-bottom: 4px; } .cos + .list { border-top: 1px solid var(--line); }
 
 /* the way to Dispatch, left, just above the panel */

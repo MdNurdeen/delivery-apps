@@ -3,7 +3,7 @@
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
 const VERSION = "0.7.1";
-const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
+const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, colourOf, coBadge } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
   tab: "jobs", loadError: "", busy: "", lastPing: 0, pos: null, watch: null, wake: null,
@@ -266,7 +266,7 @@ const savedLine = () => mySaved().length ? `<button class="note note-warn saved-
 /* Tab screens on the map */
 function offlineView(me) {
   const t = today();
-  return `<div class="topbar"><button class="pill co-pill" id="coPill" type="button"><span class="dot"></span><span class="ell">Offline · ${esc(me.company)}</span>${icon("swap")}</button><span class="grow"></span>${callCirc(me)}</div>
+  return `<div class="topbar"><button class="pill co-pill" id="coPill" type="button">${coBadge(me.company, me.color, "sm")}<span class="ell">Offline · ${esc(me.company)}</span>${icon("swap")}</button><span class="grow"></span>${callCirc(me)}</div>
     <section class="panel up">${dispBtn()}${errLine()}${savedLine()}<div class="grid2">
       <button class="box" data-tab="money" type="button"><span class="hint">Today</span><b class="fig">${S.money ? money(t.cents) : "…"}</b><span class="hint">${t.jobs.length} ${t.jobs.length === 1 ? "delivery" : "deliveries"}</span></button>
       <button class="box" data-tab="money" type="button"><span class="hint">Owed to you</span><b class="fig">${S.money ? money(S.money.owed_cents) : "…"}</b><span class="hint ell">by ${esc(me.company)}</span></button></div>
@@ -291,7 +291,7 @@ setInterval(() => { if (document.hidden || !S.me || (S.dispNone && Date.now() - 
 document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest("#dispBtn")) return; D.shareSession("dispatch"); location.href = "../dispatch/"; });
 const locFab = (extra) => `<div class="fab">${extra || ""}<button class="circ" id="locBtn" type="button" aria-label="Show where I am">${icon("locate")}</button></div>`;
 function waitingJobView(me) {
-  return `<div class="topbar"><span class="pill"><span class="dot green"></span>Online</span><span class="grow"></span>${S.money ? `<span class="pill">${money(today().cents)} today</span>` : ""}</div>
+  return `<div class="topbar"><span class="pill co-pill">${coBadge(me.company, me.color, "sm")}<span class="dot green"></span><span class="ell">Online · ${esc(me.company)}</span></span><span class="grow"></span>${S.money ? `<span class="pill">${money(today().cents)} today</span>` : ""}</div>
     <section class="panel up">${dispBtn()}${locFab()}${errLine()}${savedLine()}<div class="row"><span class="grow"><b class="t17">Waiting for a job</b><br><span class="hint">Keep this screen open. It rings when one comes in.</span></span>
       <button class="btn btn-s" id="offlineBtn" type="button">Go offline</button></div></section>`;
 }
@@ -458,7 +458,7 @@ function accountView(me) {
 /* The driver's companies. Jobs, chats, pay and location stay inside the active one. */
 function companyList() {
   return `<ul class="list cos">${S.companies.map((c) => { const ok = c.status === "active" && c.company_status === "approved";
-    return `<li class="li"><span class="grow"><b>${esc(c.company)}</b>${!ok ? `<span class="hint">${c.status === "paused" ? "They paused you" : "Waiting for approval"}</span>` : c.current ? `<span class="hint">You drive for them now</span>` : ""}</span>
+    return `<li class="li">${coBadge(c.company, c.color)}<span class="grow"><b>${esc(c.company)}</b>${!ok ? `<span class="hint">${c.status === "paused" ? "They paused you" : "Waiting for approval"}</span>` : c.current ? `<span class="hint">You drive for them now</span>` : ""}</span>
       ${c.current ? `<span class="badge ${ok ? "green" : ""}">${ok ? "Active" : "Selected"}</span>` : ok ? `<button class="btn btn-s" data-switch="${esc(c.id)}" type="button">Switch</button>` : ""}</li>`; }).join("")}
     <li><button class="li" data-add-co type="button">${icon("plus")}<b class="grow">Add a company</b>${icon("chev")}</button></li></ul>`;
 }
@@ -696,12 +696,15 @@ const TABS = [["jobs", "map", "Drive"], ["money", "money", "Earnings"], ["accoun
 const tabbar = () => `<nav class="tabbar">${TABS.map(([k, i, l]) => `<button class="${S.tab === k ? "on" : ""}" data-tab="${k}" type="button">${icon(i)}${l}</button>`).join("")}</nav>`;
 let lastHtml = "";
 /* Nothing is touched when nothing changed, so the 8-second refresh never eats a tap or moves the page. */
+/* The main buttons take the colour of the company the driver is working for. Route lines, chats and warnings keep their own. */
+function paintCo() { const c = colourOf(S.me && D.signedIn() ? S.me.color : ""), r = document.documentElement.style; r.setProperty("--co", c[0]); r.setProperty("--onco", c[1]); }
 function paint(html, after) {
   if (html === lastHtml) return;
   lastHtml = html; if (proofMap) { proofMap.remove(); proofMap = null; }
   $("root").innerHTML = html; if (after) after();
 }
 function render() {
+  paintCo();
   const gl = window.DUI.canMap();
   if (!D.signedIn()) {
     showMap(gl); lastHtml = "";

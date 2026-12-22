@@ -4,7 +4,7 @@
 const VERSION = "0.7.1";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, toast, bindAuth, phoneTxt, plural, canMap } = window.DUI;
 const $ = (id) => document.getElementById(id);
-const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, tab: "live", stack: [], up: false,
+const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, tab: "live", stack: [], up: 0,
   board: null, drivers: null, links: null, balances: null, week: null, trips: null, mine: [], suggest: {}, loadError: "", busy: false, known: null, acked: {} };
 const LS_CO = "delivery-dispatch-company", LS_ACK = "delivery-dispatch-acked-v1";
 try { S.acked = JSON.parse(localStorage.getItem(LS_ACK) || "{}") || {}; } catch (e) {}
@@ -224,7 +224,7 @@ function open(k, a, swap) {
 }
 function back() { closePop(); if (S.stack.length) S.stack.pop(); render(); }
 addEventListener("popstate", () => { if ($("popRoot") && $("popRoot").innerHTML) { closePop(); try { history.pushState({ n: S.stack.length }, ""); } catch (e) {} return; } if (S.stack.length) back(); });
-function setTab(t) { S.tab = t; S.stack = []; S.up = false; focusKey = ""; render(); load(t === "money").then(render); }
+function setTab(t) { S.tab = t; S.stack = []; S.up = 0; focusKey = ""; render(); load(t === "money").then(render); }
 function pop(html, cls) { let r = $("popRoot"); if (!r) { r = document.createElement("div"); r.id = "popRoot"; document.body.appendChild(r); } r.innerHTML = `<div class="scrim ${cls || ""}" data-do="scrim"><section class="popb" role="dialog" aria-modal="true">${html}</section></div>`; return r; }
 function closePop() { const r = $("popRoot"); if (r) r.innerHTML = ""; }
 const popHd = (t, sub) => `<div class="row" style="align-items:flex-start"><span class="g"><span class="t">${esc(t)}</span>${sub ? `<br><span class="s t2">${esc(sub)}</span>` : ""}</span><button class="ib f" data-do="closepop" type="button" aria-label="Close">${I("x")}</button></div>`;
@@ -255,7 +255,7 @@ function render() {
   const st = S.stack, last = st[st.length - 1], paneP = wide.matches && S.tab === "more" ? [...st].reverse().find((p) => P[p.k].where === "pane") || (S.root = S.root || newPage("rests")) : null;
   const sideP = last && !(wide.matches && P[last.k].where === "pane") ? last : null, g = groups();
   document.querySelector(".app").className = `app t-${S.tab} ${sideP ? "has-side" : ""} ${paneP || (wide.matches && S.tab === "money") ? "p-pane" : ""}`;
-  $("list").classList.toggle("up", S.up); document.body.classList.toggle("onmap", S.tab === "live" && !sideP);
+  document.body.classList.toggle("onmap", S.tab === "live" && !sideP);
   const badge = { live: g.need.length, more: requests() }, me = meId();
   if (g.need.length) document.title = `(${g.need.length}) Dispatch`;
   put($("nav"), TABS().map(([k, i, l]) => `<button class="${S.tab === k ? "on" : ""}" data-do="tab" data-tab="${k}" type="button" ${S.tab === k ? 'aria-current="page"' : ""}>${I(i)}${l}${badge[k] ? `<span class="new">${badge[k]}</span>` : ""}</button>`).join("") + (me ? `<button class="swd" data-do="todriver" type="button"><span>${I("swap")}</span>Switch to driver</button>` : ""));
@@ -263,6 +263,8 @@ function render() {
   const heads = { live: ["Live", autoBtn().replace("pill auto", "row b s auto")], drivers: ["Drivers", addBtn()], money: ["Money", ""], more: [S.company.name, ""] }[S.tab];
   put($("listHd"), `<header class="hd"><h1 class="g ln">${esc(heads[0])}</h1>${heads[1]}</header>`);
   put($("listIn"), (S.loadError && S.tab !== "live" && S.drivers ? err(S.loadError) : "") + (S.tab === "live" ? liveHtml() : S.tab === "drivers" ? driversHtml() : S.tab === "money" ? (wide.matches ? "" : moneyHtml()) : moreHtml(paneP)));
+  if (S.up > 0 && S.tab === "live" && !wide.matches) { const h = sheetAt(); if (h.hi <= h.mid + 2) S.up = 0; }   // nothing more to show
+  $("list").classList.toggle("up", S.up > 0); $("list").classList.toggle("down", S.up < 0);
   const free = S.board ? S.board.drivers.filter((d) => !d.queue.length).length : 0;
   put($("top"), S.board ? `<button class="pill" data-do="tab" data-tab="drivers" type="button"><span class="dot ${free ? "on" : ""}"></span>${free} free<span class="t2" style="font-weight:500">of ${plural(S.board.drivers.length, "driver")}</span></button>${autoBtn()}` : "");
   if (S.tab === "money" && wide.matches) { putPage($("pane"), null); $("pane")._h = "m"; const s = $("pane").querySelector(".page"), at = s ? s.scrollTop : 0; $("pane").innerHTML = `<header class="hd r1"><h1>Money</h1></header><div class="page"><div class="wide1">${moneyHtml()}</div></div>`; $("pane").querySelector(".page").scrollTop = at; }
@@ -271,13 +273,46 @@ function render() {
   put($("right"), laptop.matches && S.tab === "live" ? `<header class="hd"><h1 class="g">Drivers</h1>${addBtn()}</header><div class="page">${driversHtml()}</div>` : "");
   placeMap(sideP);
 }
-/* Pull the list up or down on a phone. */
+/* The list on the phone's Live screen. S.up: 1 pulled up, 0 as it starts, -1 pulled down to see the map.
+   It can be pulled from anywhere on it, follows the finger, and is never taller than what is in it. */
+function sheetAt() {
+  const inn = $("listIn"), last = inn.lastElementChild, full = 26 + (last ? last.getBoundingClientRect().bottom - inn.getBoundingClientRect().top + inn.scrollTop : 0) + 16;
+  const room = $("nav").getBoundingClientRect().top - 108 - $("top").getBoundingClientRect().top, mid = Math.min(full, $("list").parentNode.clientHeight * .52);
+  return { lo: Math.min(mid, 88), mid, hi: Math.max(mid, Math.min(full, room)) };
+}
 function bindGrab() {
-  const el = $("grab"); let y = null, moved = 0;
-  el.onpointerdown = (e) => { y = e.clientY; moved = 0; try { el.setPointerCapture(e.pointerId); } catch (x) {} };
-  el.onpointermove = (e) => { if (y != null) moved = e.clientY - y; };
-  el.onpointerup = () => { if (y == null) return; y = null; if (Math.abs(moved) > 24) { S.up = moved < 0; el._drag = true; render(); } };
-  el.onclick = () => { if (el._drag) { el._drag = false; return; } S.up = !S.up; render(); };
+  const el = $("grab"), box = $("list"), inn = $("listIn"); let d = null, dragged = 0, timer = 0;
+  const begin = (x, y, inside) => { d = wide.matches || S.tab !== "live" ? null : { x, y, inside, on: false, dy: 0, h: box.offsetHeight, at: sheetAt() }; };
+  const move = (x, y, e) => {
+    if (!d) return;
+    if (!d.on) {
+      const dy = y - d.y, dx = x - d.x; if (Math.abs(dy) < 3 && Math.abs(dx) < 3) return;
+      const more = inn.scrollHeight > inn.clientHeight + 1;
+      /* The list itself scrolls once it is pulled up, and until it is back at its top. */
+      if (Math.abs(dx) > Math.abs(dy) || (d.inside && more && (dy > 0 ? inn.scrollTop > 0 : d.h >= d.at.hi - 2))) { d = null; return; }
+      d.on = true; d.y = y; clearTimeout(timer); box.style.transition = "none"; box.style.maxHeight = "none";
+    }
+    if (e.cancelable) e.preventDefault();
+    d.dy = y - d.y; const h = d.h - d.dy, { lo, hi } = d.at; box.style.height = (h > hi ? hi + (h - hi) * .2 : h < lo ? lo - (lo - h) * .2 : h) + "px";
+  };
+  const end = (cancel) => {
+    const g = d; d = null; if (!g || !g.on) return; dragged = Date.now();
+    const from = box.offsetHeight, h = g.h - g.dy, { mid } = g.at;
+    if (!cancel && Math.abs(g.dy) > 24) S.up = g.dy < 0 ? (S.up < 0 && h <= mid + 24 ? 0 : 1) : (S.up > 0 && h >= mid - 24 ? 0 : -1);
+    glide(from);
+  };
+  /* From where the finger left it to where it stays. */
+  function glide(from) {
+    clearTimeout(timer); box.style.cssText = "transition:none"; focusKey = ""; render(); const to = box.offsetHeight;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || Math.abs(to - from) < 2) { box.style.cssText = ""; return; }
+    box.style.maxHeight = "none"; box.style.height = from + "px"; box.offsetHeight; box.style.transition = "height .22s ease-out"; box.style.height = to + "px"; timer = setTimeout(() => { box.style.cssText = ""; }, 240);
+  }
+  box.addEventListener("touchstart", (e) => { if (e.touches.length > 1) return end(true); const t = e.touches[0]; begin(t.clientX, t.clientY, inn.contains(e.target)); }, { passive: true });
+  box.addEventListener("touchmove", (e) => { const t = e.touches[0]; move(t.clientX, t.clientY, e); }, { passive: false });
+  box.addEventListener("touchend", () => end()); box.addEventListener("touchcancel", () => end(true));
+  el.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") return; begin(e.clientX, e.clientY, false); try { el.setPointerCapture(e.pointerId); } catch (x) {} });
+  el.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") move(e.clientX, e.clientY, e); }); el.addEventListener("pointerup", (e) => { if (e.pointerType === "mouse") end(); });
+  el.onclick = () => { if (Date.now() - dragged < 350) return; const from = box.offsetHeight, { mid, hi } = sheetAt(); S.up = S.up ? 0 : hi > mid + 2 ? 1 : -1; glide(from); };
 }
 
 /* ---------- one order ---------- */

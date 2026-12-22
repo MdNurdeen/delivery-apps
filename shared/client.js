@@ -293,5 +293,11 @@
     return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : String(p || ""); };
   /* "1 driver", "2 drivers" (#32). */
   const plural = (n, one, many) => `${n} ${Number(n) === 1 ? one : (many || one + "s")}`;
-  global.DUI = { ICONS, esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, recoveryScreen, canMap, phoneTxt, plural };
+  /* A delivery company's own colour: background, then the text on it. The database allows only these names.
+     No red (it means "act now"). Anything unknown, or a server without colours, is yellow. */
+  const COLOURS = { yellow: ["#ffb21a", "#14100a", "Yellow"], orange: ["#f2711c", "#14100a", "Orange"], pink: ["#cf2f74", "#ffffff", "Pink"], purple: ["#6d3fe0", "#ffffff", "Purple"],
+    blue: ["#1c64e0", "#ffffff", "Blue"], teal: ["#0b7a80", "#ffffff", "Teal"], green: ["#187a3c", "#ffffff", "Green"], brown: ["#86562a", "#ffffff", "Brown"] };
+  const colourOf = (k) => COLOURS[k] || COLOURS.yellow;
+  const coBadge = (name, k, cls) => { const c = colourOf(k); return `<span class="cob ${cls || ""}" style="background:${c[0]};color:${c[1]}" aria-hidden="true">${esc((String(name || "").trim()[0] || "?").toUpperCase())}</span>`; };
+  global.DUI = { COLOURS, colourOf, coBadge, ICONS, esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, recoveryScreen, canMap, phoneTxt, plural };
 })(window);
