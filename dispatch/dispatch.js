@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.4.7";
+const VERSION = "0.4.8";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -693,5 +693,13 @@ async function bindAreas() {
 const link = D.takeLinkSession();
 if (link && link.type === "recovery") window.DUI.recoveryScreen($("root"), refresh);
 else { render(); refresh(); }
-setInterval(async () => { if (D.signedIn() && S.cid && S.view === "board" && !S.busy && !sheetOpen() && !document.hidden) { await loadView(); if (!sheetOpen()) render(); } }, 6000);
+/* The board also refreshes in a tab that is in the background, every 30 s instead of every 6 s, so a
+   new job is already there when the dispatcher looks (Dec 22: it showed only after a reload). */
+let boardTick = 0;
+setInterval(async () => {
+  boardTick++;
+  if (document.hidden && boardTick % 5) return;
+  if (D.signedIn() && S.cid && S.view === "board" && !S.busy && !sheetOpen()) { await loadView(); if (!sheetOpen()) render(); }
+}, 6000);
+window.addEventListener("focus", () => { if (D.signedIn()) refresh(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && D.signedIn()) refresh(); });

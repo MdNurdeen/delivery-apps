@@ -2,7 +2,7 @@
    deliver with proof, and see what the company owes. The customer's phone
    number never reaches this app. */
 "use strict";
-const VERSION = "0.4.7";
+const VERSION = "0.4.8";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -462,7 +462,18 @@ function bind() {
     const job = S.jobs.queue.find((j) => j.id === id);
     if (a === "gotit") return act(() => D.rpc("driver_got_it", { p_job: id }));
     if (a === "arrived") return act(() => D.rpc("driver_step", { p_job: id, p_step: "arrived" }));
-    if (a === "picked") return act(() => D.rpc("driver_step", { p_job: id, p_step: "picked_up" }), "On the way.");
+    if (a === "picked") {
+      /* Before the ready time, a second tap is needed (Dec 22: "Picked up" was allowed before the
+         food was ready). The kitchen may hand it over early, so it is a check, not a block. */
+      const early = job && job.ready_at && minsFrom(job.ready_at) > 2;
+      if (early && b.dataset.sure !== "1") {
+        b.dataset.sure = "1";
+        b.textContent = `Ready at ${clock(job.ready_at)}. Tap again if you have it`;
+        setTimeout(() => { if (b.isConnected) { b.dataset.sure = ""; b.textContent = "I have the food"; } }, 6000);
+        return;
+      }
+      return act(() => D.rpc("driver_step", { p_job: id, p_step: "picked_up" }), "On the way.");
+    }
     if (a === "deliver") return deliverSheet(job);
     if (a === "more") return moreSheet(job);
   });
