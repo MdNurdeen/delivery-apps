@@ -129,7 +129,7 @@ function bindShell() {
   document.querySelectorAll("[data-account]").forEach((b) => b.onclick = accountSheet);
 }
 function accountSheet() {
-  sheet(`<h2>Account</h2><p class="sub">${esc(D.email())}${S.company ? " · " + (owner() ? "Owner" : "Dispatcher") : ""}</p>
+  sheet(`<h2>${esc(D.name() || "Account")}</h2><p class="sub">${esc(D.email())}${S.company ? " · " + (owner() ? "Owner" : "Dispatcher") : ""}</p>
     ${S.companies && S.companies.length > 1 ? `<div class="pick">${S.companies.map((c) => `<button data-co="${esc(c.id)}" type="button"><span class="grow"><span class="t">${esc(c.name)}</span><br><span class="hint">${esc(c.status)}</span></span>${c.id === S.cid ? icon("tick") : ""}</button>`).join("")}</div>` : ""}
     <button class="btn btn-s btn-block" id="newCoBtn" type="button" style="margin-top:14px">Register another company</button>
     <button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:10px">Sign out</button>`);

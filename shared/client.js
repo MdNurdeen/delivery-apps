@@ -79,6 +79,16 @@
     /* Google and email-link sign-ins come back with tokens only, no user, so the email was blank
        until the first refresh (Muse, Dec 22: blank email in Dispatch and Driver). The signed-in
        email is also inside the access token itself; read it from there when the user is missing. */
+    /* The person's name from their Google account (blank for email sign-ups). */
+    name: () => {
+      const s = getSession();
+      let m = s && s.user && s.user.user_metadata;
+      if (!m) try {
+        const part = s && s.access_token && s.access_token.split(".")[1];
+        m = part ? JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "="))).user_metadata : null;
+      } catch (e) { m = null; }
+      return String((m && (m.full_name || m.name)) || "");
+    },
     email: () => {
       const s = getSession();
       if (s && s.user && s.user.email) return s.user.email;
