@@ -11,7 +11,7 @@ const S = { authMode: "signin", error: "", notice: "", companies: null, cid: nul
 const LS_CO = "delivery-dispatch-company";
 const STATUS = { new: "Needs a driver", offering: "Offered, waiting for an answer", assigned: "Going to the restaurant",
   at_restaurant: "At the restaurant", picked_up: "Delivering", delivered: "Delivered", cancelled: "Cancelled", cannot_cover: "Could not cover" };
-const VEHICLE = { car: "Car", bike: "Bike", scooter: "Scooter", walk: "On foot" };
+/* All drivers deliver by car. */
 const owner = () => S.company && S.company.role === "owner";
 const approved = () => S.company && S.company.status === "approved";
 const tel = (p) => String(p || "").replace(/[^+0-9]/g, "");
@@ -278,7 +278,7 @@ function jobCard(j) {
 function driverCard(d) {
   const jobs = S.board.jobs;
   return `<article class="drv"><div class="row"><span class="dot green" aria-hidden="true"></span>
-      <span class="grow"><b>${esc(d.name)}</b><br><span class="hint">${esc(VEHICLE[d.vehicle] || "")}${d.vehicle ? " · " : ""}seen ${esc(ago(d.seen_at))}</span></span>
+      <span class="grow"><b>${esc(d.name)}</b><br><span class="hint">seen ${esc(ago(d.seen_at))}</span></span>
       <span class="badge ${d.queue.length ? "" : "green"}">${d.queue.length ? d.queue.length + " job" + (d.queue.length > 1 ? "s" : "") : "Free"}</span></div>
     ${d.queue.length ? `<ol class="q">${d.queue.map((q, i) => { const j = jobs.find((x) => x.id === q.id) || {};
       return `<li data-job="${esc(q.id)}"><span class="pos">${q.pos || "–"}</span>
@@ -416,7 +416,7 @@ function driversHtml() {
     <p class="hint">Each driver joins with a one-time code from you, in the Driver app.</p>
     ${!list ? `<p class="empty">Loading…</p>` : list.length ? `<ul class="list">${list.map((d) => `<li><button class="item" data-drv="${esc(d.id)}" type="button" ${owner() ? "" : "disabled"}>
       <span class="dot ${d.online ? "green" : ""}" aria-hidden="true"></span><span class="grow"><span class="t">${esc(d.name)}</span><br>
-      <span class="d">${esc(VEHICLE[d.vehicle] || "No vehicle set")}${d.joined ? (d.seen_at ? " · seen " + esc(ago(d.seen_at)) : "") : d.invite_expires_at ? " · code good until " + esc(day(d.invite_expires_at)) : " · no code yet"}${d.open_jobs ? " · " + d.open_jobs + " open" : ""}</span></span>
+      <span class="d">${d.joined ? (d.seen_at ? "Seen " + esc(ago(d.seen_at)) : "Joined") : d.invite_expires_at ? "Code good until " + esc(day(d.invite_expires_at)) : "No code yet"}${d.open_jobs ? " · " + d.open_jobs + " open" : ""}</span></span>
       ${badge(d)}</button></li>`).join("")}</ul>` : `<p class="empty">No drivers yet.</p>`}`;
 }
 function bindDrivers() {
@@ -424,19 +424,16 @@ function bindDrivers() {
   document.querySelectorAll("[data-drv]").forEach((b) => b.onclick = () => driverSheet(S.drivers.find((d) => d.id === b.dataset.drv)));
 }
 function driverSheet(d) {
-  const v = (d && d.vehicle) || "";
   sheet(`<h2>${d ? esc(d.name) : "Add a driver"}</h2>
     <div class="field"><label for="dName">Name</label><input id="dName" type="text" maxlength="80" value="${esc(d ? d.name : "")}"></div>
     <div class="field"><label for="dPhone">Phone <span class="hint">(optional)</span></label><input id="dPhone" type="tel" value="${esc(d && d.phone || "")}"></div>
-    <div class="field"><span class="label">Vehicle</span><div class="seg" id="vSeg">${Object.entries(VEHICLE).map(([k, l]) => `<button class="${v === k ? "on" : ""}" data-v="${k}" type="button">${l}</button>`).join("")}</div></div>
     <div id="dErr"></div>
     <button class="btn btn-go btn-block" id="dSave" type="button" style="margin-top:16px">${d ? "Save" : "Add and make a code"}</button>
     ${d && d.status !== "removed" ? `<div class="stack" style="margin-top:12px">
       <button class="btn btn-s" id="dCode" type="button">${d.joined ? "New code (for a new phone)" : "Make a new code"}</button>
       ${d.status === "active" ? `<button class="btn btn-s" id="dPause" type="button">Pause this driver</button>` : d.status === "paused" ? `<button class="btn btn-s" id="dResume" type="button">Let them drive again</button>` : ""}
       <button class="btn btn-danger" id="dRemove" type="button">Remove this driver</button></div>` : ""}`);
-  let veh = v;
-  document.querySelectorAll("[data-v]").forEach((b) => b.onclick = () => { veh = veh === b.dataset.v ? "" : b.dataset.v; document.querySelectorAll("[data-v]").forEach((x) => x.classList.toggle("on", x.dataset.v === veh)); });
+  const veh = "car";
   const err = (m) => { $("dErr").innerHTML = `<div class="note note-err" role="alert">${esc(m)}</div>`; };
   $("dSave").onclick = async () => {
     const name = $("dName").value.trim(), phone = $("dPhone").value.trim();
