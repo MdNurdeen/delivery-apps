@@ -2,7 +2,7 @@
    deliver with proof, and see what the company owes. The customer's phone
    number never reaches this app. */
 "use strict";
-const VERSION = "0.1.3";
+const VERSION = "0.2.0";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -31,7 +31,7 @@ async function refresh() {
 function startTracking() {
   if (S.watch != null || !navigator.geolocation) return;
   S.watch = navigator.geolocation.watchPosition((p) => {
-    S.pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
+    S.pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }; drawMap();
     if (Date.now() - S.lastPing < 12000) return;
     S.lastPing = Date.now();
     D.rpc("driver_ping", { p_lat: S.pos.lat, p_lng: S.pos.lng, p_heading: p.coords.heading, p_speed: p.coords.speed, p_accuracy: p.coords.accuracy }).catch(() => {});
@@ -110,9 +110,9 @@ function offerHtml(o) {
 }
 function jobsView() {
   const me = S.me, q = (S.jobs && S.jobs.queue) || [], offers = (S.jobs && S.jobs.offers) || [];
-  if (!me.online) return `<div class="offline-hero"><h1>You are offline</h1>
+  if (!me.online) return `<div class="offline-hero"><h2>You are offline</h2>
       <p class="sub">Go online to get jobs from ${esc(me.company)}.</p>
-      <button class="btn btn-go btn-block go-online" id="onlineBtn" type="button">Go online</button>
+      <button class="go-pill" id="onlineBtn" type="button"><span class="live-dot" aria-hidden="true"></span>GO ONLINE</button>
       <p class="hint" style="margin-top:12px">Your location is shared with ${esc(me.company)} only while you are online.</p></div>`;
   const [first, ...rest] = q;
   return `${offers.map(offerHtml).join("")}
@@ -120,7 +120,7 @@ function jobsView() {
     ${rest.length ? `<h2 style="margin-top:24px">Next</h2><ul class="list">${rest.map((j) => `<li class="next">
       <span class="grow"><b>${esc(j.order_code)}</b> · ${esc((j.pickup || {}).name)}<br><span class="hint">${esc(readyLine(j))}</span></span>
       ${j.seen ? `<span class="badge">Seen</span>` : `<button class="btn btn-go" data-gotit="${esc(j.id)}" type="button">Got it</button>`}</li>`).join("")}</ul>` : ""}
-    ${q.length ? "" : `<button class="btn btn-s btn-block" id="offlineBtn" type="button" style="margin-top:28px">Go offline</button>`}`;
+    ${q.length ? "" : `<button class="go-pill off" id="offlineBtn" type="button" style="margin-top:20px">GO OFFLINE</button>`}`;
 }
 function moneyView() {
   const m = S.money;
@@ -159,8 +159,56 @@ function joinView() {
     <button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:14px">Sign out (${esc(D.email())})</button>
     <p class="version">Driver · v${VERSION}</p></div>`;
 }
+/* ---------- the map (lives outside #root so re-renders do not reload it) ---------- */
+let dmap = null, dmapEl = null, meMk = null, jobMks = [], fittedJob = null, centredMe = false;
+const CAR = '<svg viewBox="0 0 32 20" aria-hidden="true"><path d="M4 13.5h24v3.5H4z M6.5 13.5l3-6.5h12.5l4 6.5" fill="#0d121b"/><circle cx="10" cy="17" r="2.6" fill="#0d121b"/><circle cx="22.5" cy="17" r="2.6" fill="#0d121b"/></svg>';
+function showMap(on) {
+  if (!on) { if (dmapEl) dmapEl.hidden = true; return; }
+  if (!dmapEl) {
+    dmapEl = document.createElement("div"); dmapEl.className = "dmap"; document.body.prepend(dmapEl);
+    try {
+      dmap = new maplibregl.Map({ container: dmapEl, style: "https://tiles.openfreemap.org/styles/positron", center: [-63.65, 44.75], zoom: 11, attributionControl: { compact: true } });
+      dmap.on("load", drawMap);
+    } catch (e) { dmap = null; }
+  }
+  dmapEl.hidden = false;
+  if (dmap) { dmap.resize(); drawMap(); }
+}
+function sheetH() { const w = document.querySelector(".dsheet-wrap"); return w ? Math.round(window.innerHeight - w.getBoundingClientRect().top) : 0; }
+function pinEl(cls, html, label) { const e = document.createElement("div"); e.className = cls; e.innerHTML = html || ""; e.setAttribute("aria-label", label); e.title = label; return e; }
+function drawMap() {
+  if (!dmap || !dmap.loaded()) return;
+  const me = S.me || {}, pos = S.pos;
+  if (pos) {
+    if (!meMk) meMk = new maplibregl.Marker({ element: pinEl("carpin", CAR + `<span class="sig ${me.online ? "on" : ""}"></span><span class="you">YOU</span>`, "You") }).setLngLat([pos.lng, pos.lat]).addTo(dmap);
+    else meMk.setLngLat([pos.lng, pos.lat]);
+    meMk.getElement().querySelector(".sig").classList.toggle("on", !!me.online);
+  }
+  jobMks.forEach((m) => m.remove()); jobMks = [];
+  const j = me.online && S.jobs && S.jobs.queue && S.jobs.queue[0];
+  const src = dmap.getSource("leg");
+  const line = { type: "FeatureCollection", features: [] };
+  if (j) {
+    const p = j.pickup || {}, d = j.dropoff || {}, toCustomer = j.status === "picked_up";
+    if (p.lat != null && !toCustomer) jobMks.push(new maplibregl.Marker({ element: pinEl("jpin shop", icon("store"), p.name || "Restaurant") }).setLngLat([p.lng, p.lat]).addTo(dmap));
+    if (d.lat != null) jobMks.push(new maplibregl.Marker({ element: pinEl("jpin drop", icon("pin"), "Customer") }).setLngLat([d.lng, d.lat]).addTo(dmap));
+    const a = toCustomer ? (pos || null) : (pos || null), b = toCustomer ? d : p;
+    if (a && b.lat != null) line.features.push({ type: "Feature", geometry: { type: "LineString", coordinates: [[a.lng, a.lat], [b.lng, b.lat]] }, properties: {} });
+    const key = j.id + ":" + toCustomer;
+    if (fittedJob !== key) {
+      const bb = new maplibregl.LngLatBounds();
+      if (pos) bb.extend([pos.lng, pos.lat]); if (p.lat != null && !toCustomer) bb.extend([p.lng, p.lat]); if (d.lat != null) bb.extend([d.lng, d.lat]);
+      if (!bb.isEmpty()) { dmap.fitBounds(bb, { padding: { top: 100, bottom: sheetH() + 40, left: 50, right: 50 }, maxZoom: 15, duration: 600 }); fittedJob = key; }
+    }
+  } else if (pos && !centredMe) { dmap.jumpTo({ center: [pos.lng, pos.lat], zoom: 14, padding: { top: 60, bottom: sheetH(), left: 0, right: 0 } }); centredMe = true; }
+  if (src) src.setData(line);
+  else { dmap.addSource("leg", { type: "geojson", data: line });
+    dmap.addLayer({ id: "leg", type: "line", source: "leg", paint: { "line-color": "#0d121b", "line-width": 3, "line-dasharray": [1.5, 1.5] } }); }
+}
+
 function render() {
   const r = $("root");
+  if (!(D.signedIn() && S.me && !S.notDriver)) showMap(false);
   if (!D.signedIn()) { r.innerHTML = authHtml("Driver sign in", "Sign in to see your jobs.", S.authMode, S.error, S.notice); bindAuth(S, render, refresh); return; }
   if (S.notDriver && joinedPending() && !S.newCode) {
     r.innerHTML = waitingView(joinedPending());
@@ -172,16 +220,28 @@ function render() {
   if (S.notDriver) { r.innerHTML = joinView(); bindJoin(); return; }
   if (!S.me) { r.innerHTML = `<div class="wrap"><p class="empty">${S.loadError ? esc(S.loadError) : "Loading…"}</p>${S.loadError ? `<button class="btn btn-s btn-block" id="retryBtn" type="button">Try again</button>` : ""}</div>`;
     const rb = $("retryBtn"); if (rb) rb.onclick = refresh; return; }
-  const me = S.me;
-  r.innerHTML = `<header class="top"><span class="dot ${me.online ? "green" : ""}" aria-hidden="true"></span>
+  const me = S.me, mapMode = S.tab === "jobs" && window.DUI.canMap();
+  const tabs = `<nav class="tabbar"><button class="${S.tab === "jobs" ? "on" : ""}" data-tab="jobs" type="button">${icon("list")}Jobs</button>
+      <button class="${S.tab === "money" ? "on" : ""}" data-tab="money" type="button">${icon("money")}Money</button></nav>`;
+  const callBtn = (cls) => me.company_phone ? `<a class="${cls}" href="tel:${esc(tel(me.company_phone))}" aria-label="Call dispatch">${icon("phone")}</a>` : "";
+  showMap(mapMode);
+  if (mapMode) {
+    r.innerHTML = `<div class="dv">
+      <header class="dtop"><button class="circ" id="menuBtn" type="button" aria-label="Account">${icon("menu")}</button>
+        <span class="pill-status"><span class="dot ${me.online ? "green" : ""}" aria-hidden="true"></span><span class="grow">${me.online ? "Online" : "Offline"} · ${esc(me.company)}</span></span>
+        ${callBtn("circ")}</header>
+      <div class="dsheet-wrap"><button class="circ locate" id="locBtn" type="button" aria-label="Show where I am">${icon("pin")}</button>
+        <section class="dsheet"><span class="handle" aria-hidden="true"></span>${S.loadError ? `<div class="note note-err" role="alert">${esc(S.loadError)}</div>` : ""}
+          ${jobsView()}<p class="version">Driver · v${VERSION}</p></section></div></div>${tabs}`;
+  } else {
+    r.innerHTML = `<header class="top"><span class="dot ${me.online ? "green" : ""}" aria-hidden="true"></span>
       <span class="who grow"><b>${esc(me.name)}</b><span>${esc(me.company)} · ${me.online ? "Online" : "Offline"}</span></span>
-      ${me.company_phone ? `<a class="icon-btn" href="tel:${esc(tel(me.company_phone))}" aria-label="Call dispatch">${icon("phone")}</a>` : ""}
+      ${callBtn("icon-btn")}
       <button class="icon-btn" id="menuBtn" type="button" aria-label="Account">${icon("menu")}</button></header>
     <main class="page">${S.loadError ? `<div class="note note-err" role="alert">${esc(S.loadError)}</div>` : ""}
       ${S.tab === "money" ? moneyView() : jobsView()}
-      <p class="version">Driver · v${VERSION}</p></main>
-    <nav class="tabbar"><button class="${S.tab === "jobs" ? "on" : ""}" data-tab="jobs" type="button">${icon("list")}Jobs</button>
-      <button class="${S.tab === "money" ? "on" : ""}" data-tab="money" type="button">${icon("money")}Money</button></nav>`;
+      <p class="version">Driver · v${VERSION}</p></main>${tabs}`;
+  }
   bind();
 }
 
@@ -194,15 +254,29 @@ async function act(fn, done) {
 }
 function bind() {
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = async () => { S.tab = b.dataset.tab; render(); if (S.tab === "money") { await loadMoney(); render(); } });
+  const lb = $("locBtn");
+  if (lb) lb.onclick = async () => {
+    const here = S.pos || await hereOnce();
+    if (!here) return toast("Allow location to see where you are.");
+    S.pos = S.pos || here; drawMap(); if (dmap) dmap.flyTo({ center: [here.lng, here.lat], zoom: 15 });
+  };
   $("menuBtn").onclick = () => {
+    const installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
     sheet(`<h2>${esc(S.me.name)}</h2><p class="sub">${esc(S.me.company)} · ${esc(D.email())}</p>
+      ${installed ? "" : `<div class="note" style="margin-top:14px"><b>Put Driver on your home screen</b><br>
+        ${installPrompt ? "Tap Install below." : ios ? "In Safari, tap the Share button, then Add to Home Screen." : "Open your browser menu, then tap Install app or Add to Home screen."}
+        It then opens full screen, like any other app.</div>
+        ${installPrompt ? `<button class="btn btn-go btn-block" id="instBtn" type="button" style="margin-top:10px">Install</button>` : ""}`}
       <button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:16px">Sign out</button>`);
+    const ib = $("instBtn"); if (ib) ib.onclick = async () => { closeSheet(); installPrompt.prompt(); await installPrompt.userChoice.catch(() => {}); installPrompt = null; };
     $("outBtn").onclick = () => { if (S.me.online) { toast("Go offline before signing out."); return; } closeSheet(); stopTracking(); D.signOut(); S.me = null; render(); };
   };
   const on = $("onlineBtn");
   if (on) on.onclick = () => act(async () => {
     const here = await hereOnce();
     if (!here) throw new Error("Allow location so dispatch can see where you are, then try again.");
+    S.pos = here;
     await D.rpc("driver_set_online", { p_online: true, p_lat: here.lat, p_lng: here.lng });
   }, "You are online.");
   const off = $("offlineBtn");
@@ -302,6 +376,9 @@ function shrink(file) {
 }
 
 /* ---------- start ---------- */
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; });
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 const link = D.takeLinkSession();
 if (link && link.type === "recovery") window.DUI.recoveryScreen($("root"), refresh);
 else { render(); refresh(); }

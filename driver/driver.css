@@ -34,3 +34,36 @@
 .choice button.on { border-color: var(--ink); background: var(--card); }
 .big-money { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .job .btn-s, .offer .btn-s { background: var(--bg); }
+
+/* ---------- map-first home, like Roadmate ---------- */
+.dmap { position: fixed; top: 0; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); z-index: 0; background: var(--card); }
+.dmap[hidden] { display: none; }
+.dv { position: relative; z-index: 2; }
+.dtop { position: fixed; z-index: 4; top: calc(10px + env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; align-items: center; gap: 10px; }
+.circ { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 50%; background: var(--bg); color: var(--text); box-shadow: 0 1px 6px rgba(13,18,27,.18); }
+.pill-status { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 48px; padding: 0 16px; border-radius: 24px; background: var(--bg); box-shadow: 0 1px 6px rgba(13,18,27,.18); font-weight: 600; }
+.pill-status .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsheet-wrap { position: fixed; z-index: 3; left: 0; right: 0; bottom: calc(56px + env(safe-area-inset-bottom)); }
+.dsheet-wrap .locate { position: absolute; right: 12px; top: -60px; }
+.dsheet { max-height: 50vh; max-height: 50dvh; overflow: auto; padding: 8px 16px 12px; border-radius: 22px 22px 0 0; background: var(--bg); box-shadow: 0 -4px 20px rgba(13,18,27,.12); }
+.dsheet .handle { display: block; width: 40px; height: 5px; margin: 0 auto 10px; border-radius: 3px; background: var(--card-3); }
+.dsheet .offline-hero { padding: 6px 0 4px; }
+.dsheet .version { margin-top: 14px; }
+.dsheet .empty { padding: 12px 0; }
+.go-pill { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 56px; margin-top: 16px; border-radius: 28px; background: var(--ink); color: var(--on-ink); font-weight: 700; font-size: 1.0625rem; letter-spacing: .06em; }
+.go-pill .live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--amber); }
+.go-pill.off { background: var(--bg); color: var(--red-text); box-shadow: inset 0 0 0 1.5px var(--red); }
+.carpin { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 1.5px #0d121b; }
+.carpin svg { width: 28px; height: 18px; }
+.carpin .sig { position: absolute; top: -1px; right: -1px; width: 11px; height: 11px; border-radius: 50%; background: #8a93a3; box-shadow: 0 0 0 2px #fff; }
+.carpin .sig.on { background: #14935a; }
+.carpin .you { position: absolute; bottom: -9px; left: 50%; transform: translateX(-50%); padding: 1px 6px; border-radius: 8px; background: #0d121b; color: #fff; font-size: 14px; line-height: 16px; font-weight: 800; }
+.jpin { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: #fff; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(13,18,27,.35); }
+.jpin.shop { background: #0d121b; border-radius: 10px; }
+.jpin.drop { background: #d63333; }
+.jpin .i { width: 18px; height: 18px; }
+@media (min-width: 760px) {
+  .dsheet-wrap { left: 16px; right: auto; width: 420px; bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .dsheet { border-radius: 22px; max-height: calc(100vh - 180px); }
+  .dtop { right: auto; width: 420px; }
+}
