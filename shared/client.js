@@ -1,0 +1,227 @@
+/* Delivery platform — shared client for the admin, dispatch and driver apps.
+   Talks only to the delivery Supabase project, as the signed-in person.
+   Every table is locked; the apps can only call the server actions, and each
+   action checks who is calling. NEVER put a service_role or secret key here. */
+(function (global) {
+  "use strict";
+  const CONFIG = Object.assign({
+    url: "https://hyeiswjynkkjfibssowt.supabase.co",
+    // Publishable key of the delivery project (public by design). Filled when the apps go online.
+    key: "",
+  }, global.DeliveryConfig || {});
+  const APP = (document.currentScript && document.currentScript.dataset.app) || "app";
+  const SESSION_KEY = "delivery-" + APP + "-session-v1";
+
+  /* ---------- session ---------- */
+  const getSession = () => { try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch (e) { return null; } };
+  const setSession = (s) => { try { s ? localStorage.setItem(SESSION_KEY, JSON.stringify(s)) : localStorage.removeItem(SESSION_KEY); } catch (e) {} };
+  let refreshing = null;
+  async function token() {
+    let s = getSession();
+    if (!s) return null;
+    if (s.expires_at && s.expires_at * 1000 < Date.now() + 60000 && s.refresh_token) {
+      refreshing = refreshing || (async () => {
+        try {
+          const r = await fetch(CONFIG.url + "/auth/v1/token?grant_type=refresh_token", {
+            method: "POST", headers: { apikey: CONFIG.key, "Content-Type": "application/json" },
+            body: JSON.stringify({ refresh_token: s.refresh_token }) });
+          if (r.ok) setSession(await r.json()); else if (r.status === 400 || r.status === 401) setSession(null);
+        } catch (e) { /* offline: keep the old token, the call below will say so */ }
+        finally { refreshing = null; }
+      })();
+      await refreshing; s = getSession();
+    }
+    return s && s.access_token || null;
+  }
+
+  /* ---------- plain errors ---------- */
+  const PLAIN = [
+    [/invalid login credentials/i, "That email and password do not match."],
+    [/email not confirmed/i, "Confirm your email first. Check your inbox for the link."],
+    [/user already registered/i, "There is already an account with this email. Sign in instead."],
+    [/password should be at least/i, "Use a password of at least 8 characters."],
+    [/not allowed|permission denied|42501/i, "This account cannot do that."],
+    [/JWT|sign in first|sign-in required|not authenticated/i, "You were signed out. Sign in again."],
+    [/rate limit/i, "Too many tries. Wait a minute and try again."],
+  ];
+  function plain(m) {
+    m = String(m && m.message || m || "");
+    for (const [re, out] of PLAIN) if (re.test(m)) return out;
+    if (m && m.length <= 200 && !/sql|postgres|supabase|syntax|function|relation|column/i.test(m))
+      return m.charAt(0).toUpperCase() + m.slice(1).replace(/\.?$/, ".");
+    return "That did not work. Try again in a moment.";
+  }
+
+  async function request(path, opts, auth) {
+    if (!CONFIG.key) throw new Error("This app is not connected to its server yet.");
+    const t = auth === false ? null : await token();
+    const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const r = await fetch(CONFIG.url + path, Object.assign({}, opts, { signal: ctrl.signal,
+        headers: Object.assign({ apikey: CONFIG.key, Authorization: "Bearer " + (t || CONFIG.key), "Content-Type": "application/json" }, opts.headers || {}) }));
+      const text = await r.text(); let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch (e) {}
+      if (!r.ok) throw new Error(plain((data && (data.message || data.msg || data.error_description || data.error)) || "Server error " + r.status));
+      return data;
+    } catch (e) {
+      if (e.name === "AbortError") throw new Error("The connection timed out. Check the internet and try again.");
+      if (e instanceof TypeError) throw new Error("No connection. Check the internet and try again.");
+      throw e;
+    } finally { clearTimeout(timer); }
+  }
+
+  const D = {
+    config: CONFIG, plain,
+    session: getSession,
+    signedIn: () => !!getSession(),
+    email: () => { const s = getSession(); return s && s.user && s.user.email || ""; },
+    async signIn(email, password) {
+      const s = await request("/auth/v1/token?grant_type=password", { method: "POST", body: JSON.stringify({ email, password }) }, false);
+      setSession(s); return s;
+    },
+    async signUp(email, password) {
+      const out = await request("/auth/v1/signup", { method: "POST",
+        body: JSON.stringify({ email, password, options: { emailRedirectTo: location.href.split("#")[0] } }) }, false);
+      if (out && out.access_token) { setSession(out); return { signedIn: true }; }
+      return { signedIn: false };  // email confirmation needed
+    },
+    resetPassword(email) {
+      return request("/auth/v1/recover?redirect_to=" + encodeURIComponent(location.href.split("#")[0]),
+        { method: "POST", body: JSON.stringify({ email }) }, false);
+    },
+    async updatePassword(password) { return request("/auth/v1/user", { method: "PUT", body: JSON.stringify({ password }) }); },
+    /* Email links come back with the session in the address (#access_token=...). */
+    takeLinkSession() {
+      const h = new URLSearchParams(location.hash.slice(1));
+      if (!h.get("access_token")) return null;
+      const s = { access_token: h.get("access_token"), refresh_token: h.get("refresh_token"),
+        expires_at: Math.floor(Date.now() / 1000) + Number(h.get("expires_in") || 3600), type: h.get("type") };
+      history.replaceState(null, "", location.pathname + location.search);
+      setSession(s);
+      return s;
+    },
+    signOut() { const t = getSession(); setSession(null);
+      if (t && CONFIG.key) fetch(CONFIG.url + "/auth/v1/logout", { method: "POST", headers: { apikey: CONFIG.key, Authorization: "Bearer " + t.access_token } }).catch(() => {}); },
+    rpc(name, args) { return request("/rest/v1/rpc/" + name, { method: "POST", body: JSON.stringify(args || {}) }); },
+    /* Proof photos: private bucket. Upload to <driver>/<job>/<file>. */
+    async upload(path, blob) {
+      const t = await token();
+      const r = await fetch(CONFIG.url + "/storage/v1/object/proofs/" + path, { method: "POST",
+        headers: { apikey: CONFIG.key, Authorization: "Bearer " + t, "Content-Type": blob.type || "image/jpeg" }, body: blob });
+      if (!r.ok) throw new Error("The photo did not upload. Check the connection and try again.");
+      return path;
+    },
+    async photoUrl(path) {
+      const out = await request("/storage/v1/object/sign/proofs/" + path, { method: "POST", body: JSON.stringify({ expiresIn: 3600 }) });
+      return out && out.signedURL ? CONFIG.url + "/storage/v1" + out.signedURL : null;
+    },
+  };
+
+  /* ---------- small UI helpers shared by the apps ---------- */
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const money = (c) => (c < 0 ? "−" : "") + "$" + (Math.abs(Math.round(c || 0)) / 100).toFixed(2);
+  const clock = (t) => t ? new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+  const day = (t) => t ? new Date(t).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "";
+  const minsFrom = (t) => Math.round((new Date(t).getTime() - Date.now()) / 60000);
+  const ICONS = {
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    left: '<path d="M19 12H5M11 6l-6 6 6 6"/>', chev: '<path d="m9 5 7 7-7 7"/>',
+    phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+    chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/>', pin: '<path d="M12 21s-7-6.3-7-11a7 7 0 0 1 14 0c0 4.7-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+    store: '<path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9h16M9 20v-6h6v6"/>', car: '<path d="M5 16h14l-1.5-6h-11zM6.5 10 8 6h8l1.5 4M7 19v-3M17 19v-3"/><circle cx="8" cy="16" r="1"/><circle cx="16" cy="16" r="1"/>',
+    up: '<path d="M12 19V5M6 11l6-6 6 6"/>', down: '<path d="M12 5v14M6 13l6 6 6-6"/>', tick: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    warn: '<path d="M12 4 2.5 20h19zM12 10v4.5M12 17.4v.1"/>', camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    money: '<path d="M3 6h18v12H3z"/><circle cx="12" cy="12" r="2.5"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+    list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14"/>',
+  };
+  const icon = (n, cls) => `<svg class="i ${cls || ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ""}</svg>`;
+  let toastTimer = null;
+  function toast(msg) {
+    let el = document.getElementById("toast");
+    if (!el) { el = document.createElement("div"); el.id = "toast"; el.className = "toast"; el.setAttribute("role", "status"); document.body.appendChild(el); }
+    el.textContent = msg; el.classList.add("show"); clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+  function sheet(html, onClose) {
+    let root = document.getElementById("sheetRoot");
+    if (!root) { root = document.createElement("div"); root.id = "sheetRoot"; document.body.appendChild(root); }
+    root.innerHTML = `<div class="sheet-bg" id="sheetBg"><div class="sheet" role="dialog" aria-modal="true">
+      <button class="icon-btn x" id="sheetX" type="button" aria-label="Close">${icon("x")}</button>${html}</div></div>`;
+    const close = () => { root.innerHTML = ""; if (onClose) onClose(); };
+    document.getElementById("sheetBg").addEventListener("click", (e) => { if (e.target.id === "sheetBg") close(); });
+    document.getElementById("sheetX").onclick = close;
+    return close;
+  }
+  const closeSheet = () => { const r = document.getElementById("sheetRoot"); if (r) r.innerHTML = ""; };
+  const sheetOpen = () => { const r = document.getElementById("sheetRoot"); return !!(r && r.innerHTML); };
+
+  /* Sign-in screen used by all three apps. */
+  function authHtml(title, sub, mode, error, notice) {
+    const signup = mode === "signup", reset = mode === "reset";
+    return `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("car")}</span>Delivery</div>
+      <h1>${esc(reset ? "Reset your password" : signup ? "Create your account" : title)}</h1>
+      <p class="sub">${esc(reset ? "We will email you a link to set a new password." : sub)}</p>
+      <form id="authForm" novalidate>
+        <div class="field"><label for="authEmail">Email</label><input id="authEmail" type="email" autocomplete="email" required></div>
+        ${reset ? "" : `<div class="field"><label for="authPass">Password</label><input id="authPass" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required></div>`}
+        ${error ? `<div class="note note-err" role="alert">${esc(error)}</div>` : ""}${notice ? `<div class="note note-ok">${esc(notice)}</div>` : ""}
+        <button class="btn btn-go btn-big btn-block" type="submit" style="margin-top:18px">${reset ? "Send the link" : signup ? "Create account" : "Sign in"}</button>
+      </form>
+      <div class="stack" style="margin-top:14px">
+        ${signup || reset ? `<button class="btn btn-s" data-auth-mode="signin" type="button">I have an account</button>`
+          : `<button class="btn btn-s" data-auth-mode="signup" type="button">Create an account</button>
+             <button class="btn btn-s" data-auth-mode="reset" type="button">Forgot password</button>`}
+      </div></div>`;
+  }
+  function bindAuth(state, rerender, afterSignIn) {
+    document.querySelectorAll("[data-auth-mode]").forEach((b) => b.onclick = () => { state.authMode = b.dataset.authMode; state.error = ""; state.notice = ""; rerender(); });
+    const f = document.getElementById("authForm"); if (!f) return;
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("authEmail").value.trim().toLowerCase();
+      const pe = document.getElementById("authPass"); const pass = pe ? pe.value : "";
+      state.error = ""; state.notice = "";
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { state.error = "Enter your email address."; return rerender(); }
+      if (state.authMode !== "reset" && pass.length < 8) { state.error = "Use a password of at least 8 characters."; return rerender(); }
+      f.querySelector("button[type=submit]").disabled = true;
+      try {
+        if (state.authMode === "reset") { await D.resetPassword(email); state.notice = "If that email has an account, a link is on its way."; state.authMode = "signin"; }
+        else if (state.authMode === "signup") {
+          const r = await D.signUp(email, pass);
+          if (!r.signedIn) { state.notice = "Check your email and tap the link to confirm, then sign in."; state.authMode = "signin"; }
+          else return afterSignIn();
+        } else { await D.signIn(email, pass); return afterSignIn(); }
+      } catch (err) { state.error = err.message; }
+      rerender();
+    };
+  }
+
+  /* After a password-reset email link: set a new password. Returns true if it took over the screen. */
+  function recoveryScreen(root, done) {
+    root.innerHTML = `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("car")}</span>Delivery</div>
+      <h1>Set a new password</h1><form id="pwForm" novalidate>
+      <div class="field"><label for="pwNew">New password</label><input id="pwNew" type="password" autocomplete="new-password" minlength="8"></div>
+      <div id="pwErr"></div><button class="btn btn-go btn-big btn-block" type="submit" style="margin-top:18px">Save password</button></form></div>`;
+    document.getElementById("pwForm").onsubmit = async (e) => {
+      e.preventDefault(); const v = document.getElementById("pwNew").value;
+      const er = document.getElementById("pwErr");
+      if (v.length < 8) { er.innerHTML = `<p class="err">Use at least 8 characters.</p>`; return; }
+      try { await D.updatePassword(v); toast("Password saved."); done(); }
+      catch (err) { er.innerHTML = `<div class="note note-err">${esc(err.message)}</div>`; }
+    };
+  }
+
+  /* Maps need WebGL. Some old phones and locked-down computers do not have it. */
+  let gl = null;
+  const canMap = () => {
+    if (gl !== null) return gl;
+    try { const c = document.createElement("canvas"); gl = !!(global.maplibregl && (c.getContext("webgl2") || c.getContext("webgl"))); }
+    catch (e) { gl = false; }
+    return gl;
+  };
+
+  global.Delivery = D;
+  global.DUI = { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, recoveryScreen, canMap };
+})(window);

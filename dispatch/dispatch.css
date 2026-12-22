@@ -1,0 +1,85 @@
+/* Dispatch — light and simple, like the approved mockup. */
+.shell { display: grid; grid-template-columns: 1fr; min-height: 100vh; min-height: 100dvh; }
+.side { display: none; }
+.top { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.top .name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.main { min-width: 0; padding: 16px 16px 96px; }
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: repeat(5, 1fr); padding-bottom: env(safe-area-inset-bottom); background: var(--bg); border-top: 1px solid var(--line); }
+.tabs button { position: relative; display: grid; justify-items: center; gap: 2px; min-height: 56px; padding: 6px 2px; color: var(--text-2); font-size: .875rem; font-weight: 600; }
+.tabs button.on { color: var(--text); }
+.tabs .n, .nav .n { position: absolute; top: 4px; right: calc(50% - 22px); min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--red); color: #fff; font-size: .875rem; line-height: 20px; text-align: center; }
+@media (min-width: 1000px) {
+  .shell { grid-template-columns: 232px 1fr; }
+  .side { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; height: 100dvh; padding: 16px 12px; border-right: 1px solid var(--line); }
+  .side .brand { margin: 0 6px 16px; }
+  .nav { position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px; border-radius: var(--r); color: var(--text-2); font-weight: 600; text-align: left; }
+  .nav.on { background: var(--card); color: var(--text); }
+  .nav .n { position: static; margin-left: auto; }
+  .side .foot { margin-top: auto; display: grid; gap: 6px; }
+  .tabs, .menu-only { display: none !important; }
+  .main { padding: 24px 28px 48px; }
+}
+
+/* board */
+.board { display: grid; gap: 20px; }
+.lane > h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.lane > h2 .count { color: var(--text-3); font-weight: 600; }
+.card { padding: 14px; border-radius: var(--r-lg); background: var(--card); }
+.card + .card { margin-top: 10px; }
+.card.alert { box-shadow: inset 4px 0 0 var(--red); }
+.card.warn { box-shadow: inset 4px 0 0 var(--amber); }
+.card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card-head .code { font-weight: 700; }
+.card .where { margin-top: 6px; display: grid; gap: 2px; }
+.card .where span { color: var(--text-2); font-size: .9375rem; }
+.card .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.card .acts .btn-go { grid-column: 1 / -1; }
+.card .btn-s, .drv .btn-s { background: var(--bg); }
+.drv { padding: 12px 14px; border-radius: var(--r-lg); background: var(--card); }
+.drv + .drv { margin-top: 10px; }
+.drv .q { list-style: none; margin-top: 8px; }
+.drv .q li { display: flex; align-items: center; gap: 6px; min-height: 44px; border-top: 1px solid var(--card-3); }
+.drv .q .pos { width: 28px; height: 28px; border-radius: 8px; background: var(--bg); display: grid; place-items: center; font-weight: 700; font-size: .875rem; flex: none; }
+.mapbox { position: relative; height: 320px; border-radius: var(--r-lg); overflow: hidden; background: var(--card); }
+.mapbox.tall { height: 60vh; min-height: 360px; }
+.pin { width: 16px; height: 16px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(13,18,27,.35); background: var(--ink); }
+.pin.drv-pin { background: var(--green); }
+.pin.shop { background: var(--amber); border-radius: 5px; }
+.pin.drop { background: var(--red); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; color: var(--text-2); font-size: .875rem; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+@media (min-width: 1280px) {
+  .board { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr); align-items: start; }
+  .board .mapcol { position: sticky; top: 24px; }
+  .mapbox { height: calc(100vh - 140px); min-height: 420px; }
+}
+@media (min-width: 760px) and (max-width: 1279px) {
+  .board { grid-template-columns: 1fr 1fr; }
+  .board .mapcol { grid-column: 1 / -1; }
+}
+.pick { display: grid; gap: 8px; margin-top: 12px; }
+.pick button { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; border: 1px solid var(--card-3); border-radius: var(--r); text-align: left; }
+.pick button .t { font-weight: 600; }
+.timeline { list-style: none; margin-top: 8px; }
+.timeline li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: .9375rem; }
+.timeline li span:first-child { width: 72px; flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.msg { padding: 8px 12px; border-radius: var(--r); background: var(--card); margin-top: 6px; }
+.msg.me { background: var(--amber-wash); }
+.proof-img { width: 100%; max-height: 320px; object-fit: contain; border-radius: var(--r); background: var(--card); margin-top: 8px; }
+
+/* pages */
+.page-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.page-head h1 { flex: 1; }
+.code-box { margin-top: 14px; padding: 16px; border-radius: var(--r); background: var(--card); text-align: center; }
+.code-box b { display: block; font-size: 1.75rem; letter-spacing: .14em; font-variant-numeric: tabular-nums; word-break: break-all; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 0 0 14px; border-radius: 22px; background: var(--green-wash); color: var(--green-text); font-weight: 600; }
+.chip button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
+.areamap { height: 62vh; min-height: 380px; border-radius: var(--r-lg); overflow: hidden; background: var(--card); }
+.radius { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.radius .btn { min-width: 72px; }
+.settings { max-width: 640px; }
+.settings .section { padding-top: 4px; }
+.status-hero { max-width: 520px; margin: 40px auto; text-align: center; }
+.status-hero .badge { margin-bottom: 12px; }

@@ -1,0 +1,292 @@
+/* Driver app — join with the company's code, go online, follow the job queue,
+   deliver with proof, and see what the company owes. The customer's phone
+   number never reaches this app. */
+"use strict";
+const VERSION = "0.1.0";
+const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
+const $ = (id) => document.getElementById(id);
+const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
+  tab: "jobs", loadError: "", busy: "", lastPing: 0, pos: null, watch: null, wake: null };
+
+/* ---------- data ---------- */
+async function loadMe() {
+  try { S.me = await D.rpc("driver_me"); S.notDriver = false; S.loadError = ""; }
+  catch (e) { if (/active driver|cannot do that/i.test(e.message)) { S.notDriver = true; S.me = null; } else S.loadError = e.message; }
+}
+async function loadJobs() {
+  try { S.jobs = await D.rpc("driver_jobs"); S.loadError = ""; } catch (e) { S.loadError = e.message; }
+}
+async function loadMoney() {
+  try { S.money = await D.rpc("driver_money"); } catch (e) { S.loadError = e.message; }
+}
+async function refresh() {
+  if (!D.signedIn()) return render();
+  await loadMe();
+  if (S.me) { await loadJobs(); if (S.tab === "money") await loadMoney(); }
+  if (S.me && S.me.online) startTracking(); else stopTracking();
+  if (!sheetOpen()) render();
+}
+
+/* ---------- location while online ---------- */
+function startTracking() {
+  if (S.watch != null || !navigator.geolocation) return;
+  S.watch = navigator.geolocation.watchPosition((p) => {
+    S.pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
+    if (Date.now() - S.lastPing < 12000) return;
+    S.lastPing = Date.now();
+    D.rpc("driver_ping", { p_lat: S.pos.lat, p_lng: S.pos.lng, p_heading: p.coords.heading, p_speed: p.coords.speed, p_accuracy: p.coords.accuracy }).catch(() => {});
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+  if ("wakeLock" in navigator && !S.wake) navigator.wakeLock.request("screen").then((w) => { S.wake = w; w.addEventListener("release", () => { S.wake = null; }); }).catch(() => {});
+}
+function stopTracking() {
+  if (S.watch != null) { navigator.geolocation.clearWatch(S.watch); S.watch = null; }
+  if (S.wake) { S.wake.release().catch(() => {}); S.wake = null; }
+}
+function hereOnce() {
+  return new Promise((ok) => {
+    if (!navigator.geolocation) return ok(null);
+    navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
+      () => ok(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+  });
+}
+
+/* ---------- views ---------- */
+const nav = (lat, lng, addr) => lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(lat + "," + lng)}`
+  : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addr || "")}`;
+const tel = (p) => String(p || "").replace(/[^+0-9]/g, "");
+function payChip(j) {
+  return `<span class="pay">${money(j.pay_cents)}${j.tip_cents ? `<small>includes ${money(j.tip_cents)} tip</small>` : ""}</span>`;
+}
+function readyLine(j) {
+  if (!j.ready_at) return "";
+  const m = minsFrom(j.ready_at);
+  return m > 0 ? `Ready at ${clock(j.ready_at)}, in ${m} min` : `Ready since ${clock(j.ready_at)}`;
+}
+function currentJob(j) {
+  const p = j.pickup || {}, d = j.dropoff || {};
+  const toCustomer = j.status === "picked_up";
+  let body = "";
+  if (!j.seen) {
+    body = `<p class="step-label">New job</p>
+      <div class="place"><b>${esc(p.name)}</b><span>${esc(p.address || "")}</span></div>
+      ${j.ready_at ? `<p class="hint" style="margin-top:6px">${esc(readyLine(j))}</p>` : ""}
+      ${payChip(j)}
+      <button class="btn btn-go btn-block got-it" data-act="gotit" type="button" style="margin-top:16px">Got it</button>`;
+  } else if (!toCustomer) {
+    const here = j.status === "at_restaurant";
+    body = `<p class="step-label">${here ? "At the restaurant" : "Pick up from"}</p>
+      <div class="place"><b>${esc(p.name)}</b><span>${esc(p.address || "")}</span></div>
+      ${j.ready_at ? `<p class="hint" style="margin-top:6px">${esc(readyLine(j))}</p>` : ""}
+      ${here ? `<div class="say"><span class="hint">Say this code at the counter</span><b>${esc(j.handoff_code)}</b><span class="hint">Order ${esc(j.order_code)}${j.bag_count ? ` · ${j.bag_count} bag${j.bag_count > 1 ? "s" : ""}` : ""}</span></div>` : ""}
+      ${j.dispatch_note ? `<p class="note-line">${esc(j.dispatch_note)}</p>` : ""}
+      ${payChip(j)}
+      <div class="btn-row">
+        ${here ? "" : `<a class="btn btn-s" href="${esc(nav(p.lat, p.lng, p.address))}" target="_blank" rel="noopener">${icon("map")}Directions</a>`}
+        ${p.phone ? `<a class="btn btn-s" href="tel:${esc(tel(p.phone))}">${icon("phone")}Call</a>` : ""}
+      </div>
+      <button class="btn btn-go btn-big btn-block" data-act="${here ? "picked" : "arrived"}" type="button" style="margin-top:12px">${here ? "I have the food" : "I am at the restaurant"}</button>`;
+  } else {
+    body = `<p class="step-label">Deliver to</p>
+      <div class="place"><b>${esc(d.first_name || "Customer")}</b><span>${esc(d.address || "")}${d.unit ? ", unit " + esc(d.unit) : ""}</span></div>
+      ${d.notes ? `<p class="note-line">${esc(d.notes)}</p>` : ""}
+      <p class="hint" style="margin-top:8px">${d.handoff_mode === "door" ? "Leave it at the door and take a photo." : "Hand it to the customer."}</p>
+      ${payChip(j)}
+      <div class="btn-row"><a class="btn btn-s" href="${esc(nav(d.lat, d.lng, d.address))}" target="_blank" rel="noopener">${icon("map")}Directions</a></div>
+      <button class="btn btn-go btn-big btn-block" data-act="deliver" type="button" style="margin-top:12px">Delivered</button>`;
+  }
+  return `<section class="job" data-job="${esc(j.id)}">
+    <div class="job-head"><span class="code grow">${esc(j.order_code)}</span>${j.distance_km ? `<span class="hint">${Number(j.distance_km).toFixed(1)} km</span>` : ""}
+      <button class="icon-btn" data-act="more" type="button" aria-label="More for ${esc(j.order_code)}">${icon("menu")}</button></div>
+    ${body}</section>`;
+}
+function offerHtml(o) {
+  const left = Math.max(0, Math.round((new Date(o.expires_at).getTime() - Date.now()) / 1000));
+  return `<section class="offer" data-offer="${esc(o.id)}">
+    <div class="row"><b class="grow">New job offer</b><span class="timer" data-expires="${esc(o.expires_at)}">${left}s</span></div>
+    <div class="place" style="margin-top:6px"><b>${esc(o.pickup_name)}</b><span>To ${esc(o.dropoff_area || "nearby")}${o.distance_km ? ` · ${Number(o.distance_km).toFixed(1)} km` : ""}</span></div>
+    ${payChip(o)}
+    <div class="btn-row"><button class="btn btn-s" data-offer-no="${esc(o.id)}" type="button">Pass</button>
+      <button class="btn btn-go" data-offer-yes="${esc(o.id)}" type="button">Take it</button></div></section>`;
+}
+function jobsView() {
+  const me = S.me, q = (S.jobs && S.jobs.queue) || [], offers = (S.jobs && S.jobs.offers) || [];
+  if (!me.online) return `<div class="offline-hero"><h1>You are offline</h1>
+      <p class="sub">Go online to get jobs from ${esc(me.company)}.</p>
+      <button class="btn btn-go btn-block go-online" id="onlineBtn" type="button">Go online</button>
+      <p class="hint" style="margin-top:12px">Your location is shared with ${esc(me.company)} only while you are online.</p></div>`;
+  const [first, ...rest] = q;
+  return `${offers.map(offerHtml).join("")}
+    ${first ? currentJob(first) : offers.length ? "" : `<div class="empty"><h2>Waiting for a job</h2><p class="hint" style="margin-top:6px">${me.assign_mode === "offer" ? "Offers show up here." : "New jobs show up here."} Keep this screen open.</p></div>`}
+    ${rest.length ? `<h2 style="margin-top:24px">Next</h2><ul class="list">${rest.map((j) => `<li class="next">
+      <span class="grow"><b>${esc(j.order_code)}</b> · ${esc((j.pickup || {}).name)}<br><span class="hint">${esc(readyLine(j))}</span></span>
+      ${j.seen ? `<span class="badge">Seen</span>` : `<button class="btn btn-go" data-gotit="${esc(j.id)}" type="button">Got it</button>`}</li>`).join("")}</ul>` : ""}
+    ${q.length ? "" : `<button class="btn btn-s btn-block" id="offlineBtn" type="button" style="margin-top:28px">Go offline</button>`}`;
+}
+function moneyView() {
+  const m = S.money;
+  if (!m) return `<p class="empty">Loading…</p>`;
+  const wk = m.week_jobs || [], earned = wk.reduce((s, j) => s + (j.pay_cents || 0), 0);
+  return `<p class="hint">${esc(S.me.company)} owes you</p><p class="big-money">${money(m.owed_cents)}</p>
+    <div class="section"><h2>This week</h2><p class="hint">${wk.length} deliveries · ${money(earned)}</p>
+      <ul class="list">${wk.map((j) => `<li class="kv"><span>${esc(j.order_code)} · ${esc(j.restaurant)}<br><span class="hint">${esc(day(j.delivered_at))} ${esc(clock(j.delivered_at))}</span></span>
+        <span>${money(j.pay_cents)}${j.tip_cents ? `<br><span class="hint">includes ${money(j.tip_cents)} tip</span>` : ""}</span></li>`).join("") || `<li class="empty">No deliveries yet this week.</li>`}</ul></div>
+    <div class="section"><h2>Payments from ${esc(S.me.company)}</h2>
+      <ul class="list">${(m.payments || []).map((p) => `<li class="kv"><span>${money(p.amount_cents)} · ${p.method === "etransfer" ? "e-transfer" : esc(p.method)}<br><span class="hint">${esc(day(p.at))}</span></span>
+        ${p.status === "recorded" ? `<span class="row"><button class="btn btn-s" data-pay-no="${esc(p.id)}" type="button">Not received</button><button class="btn btn-ok" data-pay-yes="${esc(p.id)}" type="button">Got it</button></span>`
+          : `<span class="badge ${p.status === "confirmed" ? "green" : "red"}">${p.status === "confirmed" ? "Confirmed" : "Not received"}</span>`}</li>`).join("") || `<li class="empty">No payments recorded yet.</li>`}</ul></div>`;
+}
+function joinView() {
+  return `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("car")}</span>Driver</div>
+    <h1>Join your delivery company</h1>
+    <p class="sub">Your dispatcher gives you a 10-character code.</p>
+    <form id="joinForm" novalidate><div class="field"><label for="joinCode">Code</label>
+      <input id="joinCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14"></div>
+      <div id="joinErr"></div>
+      <button class="btn btn-go btn-big btn-block" type="submit" style="margin-top:18px">Join</button></form>
+    <button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:14px">Sign out (${esc(D.email())})</button>
+    <p class="version">Driver · v${VERSION}</p></div>`;
+}
+function render() {
+  const r = $("root");
+  if (!D.signedIn()) { r.innerHTML = authHtml("Driver sign in", "Sign in to see your jobs.", S.authMode, S.error, S.notice); bindAuth(S, render, refresh); return; }
+  if (S.notDriver) { r.innerHTML = joinView(); bindJoin(); return; }
+  if (!S.me) { r.innerHTML = `<div class="wrap"><p class="empty">${S.loadError ? esc(S.loadError) : "Loading…"}</p>${S.loadError ? `<button class="btn btn-s btn-block" id="retryBtn" type="button">Try again</button>` : ""}</div>`;
+    const rb = $("retryBtn"); if (rb) rb.onclick = refresh; return; }
+  const me = S.me;
+  r.innerHTML = `<header class="top"><span class="dot ${me.online ? "green" : ""}" aria-hidden="true"></span>
+      <span class="who grow"><b>${esc(me.name)}</b><span>${esc(me.company)} · ${me.online ? "Online" : "Offline"}</span></span>
+      ${me.company_phone ? `<a class="icon-btn" href="tel:${esc(tel(me.company_phone))}" aria-label="Call dispatch">${icon("phone")}</a>` : ""}
+      <button class="icon-btn" id="menuBtn" type="button" aria-label="Account">${icon("menu")}</button></header>
+    <main class="page">${S.loadError ? `<div class="note note-err" role="alert">${esc(S.loadError)}</div>` : ""}
+      ${S.tab === "money" ? moneyView() : jobsView()}
+      <p class="version">Driver · v${VERSION}</p></main>
+    <nav class="tabbar"><button class="${S.tab === "jobs" ? "on" : ""}" data-tab="jobs" type="button">${icon("list")}Jobs</button>
+      <button class="${S.tab === "money" ? "on" : ""}" data-tab="money" type="button">${icon("money")}Money</button></nav>`;
+  bind();
+}
+
+/* ---------- actions ---------- */
+async function act(fn, done) {
+  if (S.busy) return; S.busy = "1";
+  document.querySelectorAll("main button").forEach((b) => b.disabled = true);
+  try { await fn(); if (done) toast(done); } catch (e) { toast(e.message); }
+  S.busy = ""; await refresh();
+}
+function bind() {
+  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = async () => { S.tab = b.dataset.tab; render(); if (S.tab === "money") { await loadMoney(); render(); } });
+  $("menuBtn").onclick = () => {
+    sheet(`<h2>${esc(S.me.name)}</h2><p class="sub">${esc(S.me.company)} · ${esc(D.email())}</p>
+      <button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:16px">Sign out</button>`);
+    $("outBtn").onclick = () => { if (S.me.online) { toast("Go offline before signing out."); return; } closeSheet(); stopTracking(); D.signOut(); S.me = null; render(); };
+  };
+  const on = $("onlineBtn");
+  if (on) on.onclick = () => act(async () => {
+    const here = await hereOnce();
+    if (!here) throw new Error("Allow location so dispatch can see where you are, then try again.");
+    await D.rpc("driver_set_online", { p_online: true, p_lat: here.lat, p_lng: here.lng });
+  }, "You are online.");
+  const off = $("offlineBtn");
+  if (off) off.onclick = () => act(() => D.rpc("driver_set_online", { p_online: false }), "You are offline.");
+  document.querySelectorAll("[data-gotit]").forEach((b) => b.onclick = () => act(() => D.rpc("driver_got_it", { p_job: b.dataset.gotit })));
+  document.querySelectorAll("[data-offer-yes]").forEach((b) => b.onclick = () => act(() => D.rpc("driver_offer_reply", { p_offer: b.dataset.offerYes, p_accept: true }), "The job is yours."));
+  document.querySelectorAll("[data-offer-no]").forEach((b) => b.onclick = () => act(() => D.rpc("driver_offer_reply", { p_offer: b.dataset.offerNo, p_accept: false })));
+  document.querySelectorAll("[data-pay-yes]").forEach((b) => b.onclick = () => act(() => D.rpc("driver_confirm_payment", { p_settlement: b.dataset.payYes, p_ok: true }), "Payment confirmed."));
+  document.querySelectorAll("[data-pay-no]").forEach((b) => b.onclick = () => act(() => D.rpc("driver_confirm_payment", { p_settlement: b.dataset.payNo, p_ok: false }), "Marked as not received. Talk to your dispatcher."));
+  document.querySelectorAll(".job [data-act]").forEach((b) => b.onclick = () => {
+    const id = b.closest("[data-job]").dataset.job, a = b.dataset.act;
+    const job = S.jobs.queue.find((j) => j.id === id);
+    if (a === "gotit") return act(() => D.rpc("driver_got_it", { p_job: id }));
+    if (a === "arrived") return act(() => D.rpc("driver_step", { p_job: id, p_step: "arrived" }));
+    if (a === "picked") return act(() => D.rpc("driver_step", { p_job: id, p_step: "picked_up" }), "On the way.");
+    if (a === "deliver") return deliverSheet(job);
+    if (a === "more") return moreSheet(job);
+  });
+}
+function bindJoin() {
+  $("outBtn").onclick = () => { D.signOut(); S.notDriver = false; render(); };
+  $("joinForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const code = $("joinCode").value.replace(/[\s-]/g, "").toUpperCase();
+    if (code.length < 8) { $("joinErr").innerHTML = `<p class="err">Type the code from your dispatcher.</p>`; return; }
+    try { const r = await D.rpc("driver_join", { p_code: code }); toast("Welcome to " + r.company + "."); await refresh(); }
+    catch (err) { $("joinErr").innerHTML = `<div class="note note-err" role="alert">${esc(err.message)}</div>`; }
+  };
+}
+function moreSheet(j) {
+  const before = j.status === "assigned" || j.status === "at_restaurant";
+  const problems = [["restaurant_late", "The restaurant is late"], ["cannot_find_address", "I cannot find the address"], ["customer_not_answering", "The customer is not answering"], ["other", "Something else"]];
+  sheet(`<h2>${esc(j.order_code)}</h2><p class="sub">Tell dispatch what is going on.</p>
+    <div class="choice">${problems.map(([k, l]) => `<button data-problem="${k}" type="button">${l}</button>`).join("")}</div>
+    <div class="field"><label for="msgIn">Message dispatch</label><textarea id="msgIn" maxlength="500"></textarea></div>
+    <button class="btn btn-s btn-block" id="msgBtn" type="button" style="margin-top:10px">Send message</button>
+    ${before ? `<button class="btn btn-danger btn-block" id="handBtn" type="button" style="margin-top:20px">Give this job back</button>
+      <p class="hint" style="margin-top:6px">Only before you pick up the food. Dispatch gives it to someone else.</p>` : ""}`);
+  document.querySelectorAll("[data-problem]").forEach((b) => b.onclick = () => { closeSheet(); act(() => D.rpc("driver_problem", { p_job: j.id, p_problem: b.dataset.problem }), "Dispatch can see the problem."); });
+  $("msgBtn").onclick = () => { const v = $("msgIn").value.trim(); if (!v) { $("msgIn").focus(); return; } closeSheet(); act(() => D.rpc("job_message", { p_job: j.id, p_body: v }), "Message sent."); };
+  const hb = $("handBtn"); if (hb) hb.onclick = () => { closeSheet(); act(() => D.rpc("driver_hand_back", { p_job: j.id, p_reason: "handed back by driver" }), "Job given back to dispatch."); };
+}
+function deliverSheet(j) {
+  const door = (j.dropoff || {}).handoff_mode === "door";
+  const st = { kind: door ? "door" : "handed", file: null };
+  const draw = () => `<h2>How was it delivered?</h2>
+    <div class="choice"><button class="${st.kind === "handed" ? "on" : ""}" data-kind="handed" type="button">Handed to the customer</button>
+      <button class="${st.kind === "door" ? "on" : ""}" data-kind="door" type="button">Left at the door</button></div>
+    <div class="field"><span class="label">Photo ${st.kind === "door" ? "" : "<span class='hint'>(optional)</span>"}</span>
+      <label class="btn btn-s btn-block" for="photoIn">${icon("camera")}${st.file ? "Take it again" : "Take a photo"}</label>
+      <input id="photoIn" type="file" accept="image/*" capture="environment" hidden>
+      ${st.file ? `<img class="photo-prev" src="${URL.createObjectURL(st.file)}" alt="Delivery photo">` : ""}</div>
+    <div class="field"><label for="noteIn">Note ${st.kind === "door" && !st.file ? "<span class='hint'>(needed if no photo)</span>" : "<span class='hint'>(optional)</span>"}</label>
+      <textarea id="noteIn" maxlength="300" placeholder="${st.kind === "door" ? "e.g. Left by the side door" : ""}"></textarea></div>
+    <div id="dlvErr"></div>
+    <button class="btn btn-go btn-big btn-block" id="doneBtn" type="button" style="margin-top:16px">Finish delivery</button>`;
+  const paint = () => {
+    const note = $("noteIn") ? $("noteIn").value : "";
+    sheet(draw()); $("noteIn").value = note;
+    document.querySelectorAll("[data-kind]").forEach((b) => b.onclick = () => { st.kind = b.dataset.kind; paint(); });
+    $("photoIn").onchange = (e) => { st.file = e.target.files[0] || null; paint(); };
+    $("doneBtn").onclick = finish;
+  };
+  const finish = async () => {
+    const note = $("noteIn").value.trim(), btn = $("doneBtn");
+    if (st.kind === "door" && !st.file && note.length < 3) { $("dlvErr").innerHTML = `<p class="err">Take a photo at the door, or write a note.</p>`; return; }
+    btn.disabled = true; btn.textContent = "Saving…";
+    try {
+      let path = null;
+      if (st.file) {
+        const blob = await shrink(st.file);
+        path = `${S.me.id}/${j.id}/${Date.now()}.jpg`;
+        await D.upload(path, blob);
+      }
+      const here = S.pos || await hereOnce();
+      await D.rpc("driver_deliver", { p_job: j.id, p_kind: st.kind, p_photo_url: path, p_note: note || null,
+        p_lat: here ? here.lat : null, p_lng: here ? here.lng : null, p_accuracy: here ? here.acc : null });
+      closeSheet(); toast("Delivered. Nice work."); refresh();
+    } catch (e) { btn.disabled = false; btn.textContent = "Finish delivery"; $("dlvErr").innerHTML = `<div class="note note-err" role="alert">${esc(e.message)}</div>`; }
+  };
+  paint();
+}
+/* Photos are shrunk to about 1600px and JPEG before upload (the bucket takes up to 6 MB). */
+function shrink(file) {
+  return new Promise((ok) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob((b) => { URL.revokeObjectURL(url); ok(b || file); }, "image/jpeg", 0.82);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); ok(file); };
+    img.src = url;
+  });
+}
+
+/* ---------- start ---------- */
+const link = D.takeLinkSession();
+if (link && link.type === "recovery") window.DUI.recoveryScreen($("root"), refresh);
+else { render(); refresh(); }
+setInterval(() => { if (D.signedIn() && S.me && !S.busy && !sheetOpen()) refresh(); }, 8000);
+setInterval(() => document.querySelectorAll("[data-expires]").forEach((el) => {
+  const left = Math.max(0, Math.round((new Date(el.dataset.expires).getTime() - Date.now()) / 1000));
+  el.textContent = left + "s"; if (!left) refresh();
+}), 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && D.signedIn()) refresh(); });
