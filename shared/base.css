@@ -126,3 +126,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 .or-line { display: flex; align-items: center; gap: 12px; margin: 18px 0 12px; color: var(--text-2, #5b6474); font-size: .875rem; }
 .or-line::before, .or-line::after { content: ""; flex: 1; height: 1px; background: var(--line, #e3e6ec); }
 .btn-google { display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--bg, #fff); box-shadow: inset 0 0 0 1.5px var(--line, #e3e6ec); }
+
+/* Phones: no sideways drift. 16px text boxes stop iPhone zoom-on-tap; the page itself never scrolls sideways. */
+html, body { overflow-x: clip; overscroll-behavior-x: none; }
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: max(16px, 1rem); }
