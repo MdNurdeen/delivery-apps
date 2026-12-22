@@ -1,6 +1,6 @@
 /* Delivery admin — Noor approves, rejects and suspends delivery companies. */
 "use strict";
-const VERSION = "0.4.4";
+const VERSION = "0.4.5";
 const D = window.Delivery, { esc, money, day, icon, toast, sheet, closeSheet, authHtml, bindAuth } = window.DUI;
 const S = { authMode: "signin", error: "", notice: "", tab: "overview", ov: null, ovError: "", list: null, loadError: "", notAdmin: false, busy: "" };
 const $ = (id) => document.getElementById(id);
@@ -14,6 +14,7 @@ async function load() {
   catch (e) { if (/cannot do that|not allowed|admin/i.test(e.message)) S.notAdmin = true; else S.loadError = e.message; }
   if (!S.notAdmin && S.tab === "overview") {
     try { S.ov = await D.rpc("admin_overview"); S.ovError = ""; } catch (e) { S.ovError = missing(e) ? "The overview is being set up. Check back soon." : e.message; }
+    try { S.settings = await D.rpc("admin_settings"); } catch (e) { S.settings = null; }
   }
   if (!document.getElementById("sheetBg")) render();
 }
@@ -40,6 +41,11 @@ function overviewHtml() {
       ${tile(money(o.value_7d_cents || 0), "Delivery fees, last 7 days")}
       ${tile(o.problems_7d || 0, "Cancelled or not covered, 7 days", o.problems_7d)}
     </div>
+    ${S.settings ? `<div class="switch" style="margin-top:20px"><span class="grow"><b>Move unclaimed orders</b><br>
+      <span class="hint">If a company that is not on autopilot has no driver on an order after ${S.settings.move_after_minutes} minutes, the order goes to the restaurant's next company.</span></span>
+      <button class="sw ${S.settings.auto_move ? "on" : ""}" id="moveSw" type="button" role="switch" aria-checked="${!!S.settings.auto_move}" aria-label="Move unclaimed orders"></button></div>
+      <div class="field" style="margin-top:8px"><label for="moveMin">Minutes before moving</label>
+      <div class="row"><input id="moveMin" type="number" inputmode="numeric" min="2" max="60" value="${esc(S.settings.move_after_minutes)}"><button class="btn btn-s" id="moveSave" type="button">Save</button></div></div>` : ""}
     <h2 style="margin-top:24px">Latest jobs</h2>
     <ul class="list">${(o.recent || []).map((j) => jobRow(j, true)).join("") || `<li class="empty">No jobs yet.</li>`}</ul>`;
 }
@@ -112,6 +118,13 @@ function render() {
 function bind() {
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; render(); if (S.tab === "overview") load(); });
   document.querySelectorAll("[data-detail]").forEach((b) => b.onclick = () => detailSheet(b.dataset.detail));
+  const saveMove = async (on, mins) => {
+    try { await D.rpc("admin_set_auto_move", { p_on: on, p_minutes: mins }); S.settings = { auto_move: on, move_after_minutes: mins }; toast(on ? `Unclaimed orders move after ${mins} minutes.` : "Orders no longer move by themselves."); }
+    catch (e) { toast(e.message); }
+    render();
+  };
+  const ms = $("moveSw"); if (ms) ms.onclick = () => saveMove(!S.settings.auto_move, S.settings.move_after_minutes);
+  const mv = $("moveSave"); if (mv) mv.onclick = () => { const n = parseInt($("moveMin").value, 10); if (!(n >= 2 && n <= 60)) return toast("Pick between 2 and 60 minutes."); saveMove(S.settings.auto_move, n); };
   const rb = $("retryBtn"); if (rb) rb.onclick = load;
   $("menuBtn").onclick = () => {
     sheet(`<h2>Account</h2><p class="sub">${esc(D.email())}</p><button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:16px">Sign out</button>`);
