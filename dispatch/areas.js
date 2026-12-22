@@ -43,6 +43,8 @@
     const map = new maplibregl.Map({ container: opts.el, style: STYLE, center: [-63.6, 44.75], zoom: 9.2,
       attributionControl: { compact: true }, cooperativeGestures: !!opts.cooperative });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    if (global.ResizeObserver) new ResizeObserver(() => { if (opts.el.isConnected) map.resize(); }).observe(opts.el);
+    map.once("load", () => map.resize());
     const paint = () => {
       if (!map.getLayer("fsa-fill")) return;
       const list = ["literal", [...served]];

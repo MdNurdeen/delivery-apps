@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.6.1";
+const VERSION = "0.6.2";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, phoneTxt, plural } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -305,7 +305,7 @@ function jobCard(j) {
 function driverCard(d) {
   const jobs = S.board.jobs;
   return `<article class="drv"><div class="row"><span class="dot green" aria-hidden="true"></span>
-      <span class="grow"><b>${esc(d.name)}</b><br><span class="hint">seen ${esc(ago(d.seen_at))}</span></span>
+      <span class="grow"><b>${esc(d.name)}</b><br><span class="hint">${d.seen_at && Date.now() - new Date(d.seen_at) > 90000 ? "App closed or no signal. " : ""}Seen ${esc(ago(d.seen_at))}</span></span>
       <span class="badge ${d.queue.length ? "" : "green"}">${d.queue.length ? d.queue.length + " job" + (d.queue.length > 1 ? "s" : "") : "Free"}</span></div>
     ${d.queue.length ? `<ol class="q">${d.queue.map((q, i) => { const j = jobs.find((x) => x.id === q.id) || {};
       return `<li data-job="${esc(q.id)}"><span class="pos">${q.pos || "–"}</span>
@@ -341,7 +341,9 @@ function mountBoardMap() {
     try { boardMap = new maplibregl.Map({ container: boardMapEl, style: "https://tiles.openfreemap.org/styles/positron", center: [-63.65, 44.75], zoom: 10.5, attributionControl: { compact: true } }); }
     catch (e) { boardMapEl.innerHTML = `<p class="map-off">The map cannot show on this device. Everything else still works.</p>`; boardMap = null; return; }
     boardMap.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-    boardMap.on("load", drawPins);
+    /* First load could leave blank tiles when the box changed size after the map started (Muse). */
+    boardMap.on("load", () => { boardMap.resize(); drawPins(); });
+    if (window.ResizeObserver) new ResizeObserver(() => { if (boardMap && boardMapEl.isConnected) boardMap.resize(); }).observe(boardMapEl);
   } else { boardMap.resize(); drawPins(); }
 }
 function drawPins() {
