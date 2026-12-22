@@ -1,0 +1,35 @@
+/* Tablet: menu | list | map, with the thing you tapped on the right. */
+#app{display:grid;grid-template:28px 1fr/88px 372px 1fr;background:var(--bg)}
+.ts{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;padding:4px 20px 0;font-size:13px;font-weight:650}.ts svg{fill:currentColor}.ts span{display:flex;gap:7px;align-items:center}
+.rail{display:flex;flex-direction:column;gap:6px;padding:10px 8px 18px;border-right:1px solid var(--line)}
+.rail button{position:relative;display:grid;justify-items:center;gap:3px;padding:10px 2px;border-radius:14px;font-size:13px;font-weight:600;color:var(--text2);text-align:center;line-height:1.2}
+.rail .i{width:24px;height:24px}.rail .on{background:var(--card);color:var(--text)}.rail .on .i{stroke-width:2.3}
+.rail .new{position:absolute;top:5px;left:calc(50% + 8px);min-width:19px;height:19px;font-size:12px}
+.rail .swd{margin-top:auto;color:var(--text)}.rail .swd span{display:grid;place-items:center;width:44px;height:44px;border-radius:13px;background:var(--amber);color:var(--onamber);margin-bottom:2px}
+.col{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+.col .hd{min-height:58px}.hd h1{font-size:21px}
+.col .in2{flex:1;overflow:auto;padding:4px 16px 20px}
+.auto{display:flex;align-items:center;gap:9px;font-weight:600;font-size:14px}
+.main{position:relative;min-width:0;min-height:0;overflow:hidden}
+.wide{grid-column:2/-1}
+.main .pill{position:absolute;z-index:3;top:14px;left:14px}
+.side{position:absolute;z-index:5;top:12px;right:12px;bottom:12px;width:384px;border-radius:20px;background:var(--bg);box-shadow:0 4px 26px rgba(13,18,27,.22);overflow:hidden;display:flex;flex-direction:column}
+.side .hd{min-height:60px;padding:0 8px 0 18px}.side .hd h1{font-size:19px}
+.side .page{padding:2px 18px 100px!important}.side .foot{padding:12px 18px 18px}
+.side .panelin{padding:16px 18px;overflow:auto;height:100%}
+.sel{background:var(--card);margin:0 -10px;padding-left:10px!important;padding-right:10px!important;width:calc(100% + 20px)!important;border-radius:12px;border-color:transparent!important}
+.dlg{position:absolute;z-index:9;inset:0;display:grid;place-items:center;background:rgba(8,11,17,.45)}.dlg>div{width:440px;padding:20px;border-radius:22px;background:var(--bg)}
+.pane{height:100%;overflow:auto;padding:0 28px 28px}.pane>.hd,.pane .hd{padding:0;min-height:58px}.pane .page{padding:0!important;overflow:visible;max-width:560px}.pane .foot{position:static;border:0;padding:18px 0 0;max-width:560px;background:none}
+.mon{display:grid;grid-template-columns:1fr 1fr;gap:0 36px}.mon .box{grid-column:1/-1}
+.home{position:relative;grid-column:1/-1;display:grid;place-items:center;min-height:0;background:var(--card)}.home>div{position:relative;width:480px;height:720px;max-height:calc(100% - 32px);border-radius:26px;background:var(--bg);overflow:hidden;display:flex;flex-direction:column;box-shadow:0 4px 30px rgba(13,18,27,.1)}
+.home .foot{padding-bottom:22px}.home .panel{padding-bottom:22px!important}.home .hd{min-height:58px}
+.home .phone{width:390px}
+@media(orientation:portrait){#app{grid-template-columns:80px 340px 1fr}.pane{padding:0 20px 20px}}
+.dm.pick{background:#0d121b;color:#fff;border-color:#fff;box-shadow:0 0 0 5px rgba(13,18,27,.2)}
+.cht{display:flex;flex-direction:column;height:100%;position:relative}.cht .page{padding-bottom:142px!important}.cht .strip{padding:10px 18px}
+.main:has(.side) .pane{padding-right:412px;padding-left:22px}.main:has(.side) .map+*{padding-right:0}
+.frm .hd{padding:0;min-height:44px}.frm .page{padding:0;overflow:visible}.frm .foot{position:static;border:0;padding:18px 0 0}
+@media(orientation:portrait){.main:has(.side) .pane{padding:0 20px 20px}.side{width:auto;left:12px}}
+@media(orientation:portrait){#app{grid-template-columns:76px 356px 1fr}.need .btn{white-space:nowrap;padding:0 11px;font-size:16px}.need .btn.alt{font-size:15px}}
+.home>.phone{width:390px;height:844px;max-height:calc(100% - 28px)}
+.home:first-child{grid-row:1/-1}
