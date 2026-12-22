@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.4.15";
+const VERSION = "0.4.16";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, phoneTxt, plural } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -387,7 +387,6 @@ async function jobSheet(id) {
     <div class="kv"><span>Customer</span><span>${esc(j.dropoff_first_name || "")}<br>${esc(j.dropoff_address || j.dropoff_fsa || "")}${j.dropoff_unit ? ", unit " + esc(j.dropoff_unit) : ""}</span></div>
     ${j.dropoff_notes ? `<div class="kv"><span>Notes</span><span>${esc(j.dropoff_notes)}</span></div>` : ""}
     <div class="kv"><span>Driver</span><span>${esc(j.driver_name || "None yet")}</span></div>
-    <div class="kv"><span>Counter code</span><span><b>${esc(j.handoff_code || "")}</b></span></div>
     <div class="kv"><span>Ready</span><span>${j.ready_at ? esc(clock(j.ready_at)) : "Not set"}${j.eta_pickup_at ? `<br><span class="hint">Pickup about ${esc(clock(j.eta_pickup_at))}</span>` : ""}</span></div>
     <div class="kv"><span>Price</span><span>${money(j.price_cents)}${j.tip_cents ? ` + ${money(j.tip_cents)} tip` : ""}</span></div>
     ${j.cut_cents != null ? `<div class="kv"><span>You keep</span><span>${money(j.cut_cents)}</span></div>

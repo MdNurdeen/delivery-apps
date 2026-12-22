@@ -2,7 +2,7 @@
    deliver with proof, and see what the company owes. The customer's phone
    number never reaches this app. */
 "use strict";
-const VERSION = "0.4.15";
+const VERSION = "0.4.16";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -172,7 +172,7 @@ function currentJob(j) {
     body = `<p class="step-label">${here ? "At the restaurant" : "Pick up from"}</p>
       <div class="place"><b>${esc(p.name)}</b><span>${esc(p.address || "")}</span></div>
       ${j.ready_at ? `<p class="hint" style="margin-top:6px">${esc(readyLine(j))}</p>` : ""}
-      ${here ? `<div class="say"><span class="hint">Say this code at the counter</span><b>${esc(j.handoff_code)}</b><span class="hint">Order ${esc(j.order_code)}${j.bag_count ? ` · ${j.bag_count} bag${j.bag_count > 1 ? "s" : ""}` : ""}</span></div>` : ""}
+      ${here ? `<div class="say"><span class="hint">Picking up order</span><b>${esc(j.order_code)}</b><span class="hint">Show this, or say the last 3 digits${j.bag_count ? ` · ${j.bag_count} bag${j.bag_count > 1 ? "s" : ""}` : ""}</span></div>` : ""}
       ${j.dispatch_note ? `<p class="note-line">${esc(j.dispatch_note)}</p>` : ""}
       ${payChip(j)}
       <div class="btn-row">
