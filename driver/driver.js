@@ -514,13 +514,9 @@ function bind() {
     if (a === "gotit") return act(() => D.rpc("driver_got_it", { p_job: id }));
     if (a === "arrived") return act(() => D.rpc("driver_step", { p_job: id, p_step: "arrived" }));
     if (a === "picked") {
-      /* Before the ready time, a second tap is needed (Dec 22: "Picked up" was allowed before the
-         food was ready). The kitchen may hand it over early, so it is a check, not a block. */
-      const early = job && job.ready_at && minsFrom(job.ready_at) > 2;
-      if (early && b.dataset.sure !== "1") {
-        b.dataset.sure = "1";
-        b.textContent = `Ready at ${clock(job.ready_at)}. Tap again if you have it`;
-        setTimeout(() => { if (b.isConnected) { b.dataset.sure = ""; b.textContent = "I have the food"; } }, 6000);
+      /* The server refuses "Picked up" more than 2 minutes before the ready time (Noor, Dec 22). */
+      if (job && job.ready_at && minsFrom(job.ready_at) > 2) {
+        toast(`The food is not ready yet (ready at ${clock(job.ready_at)}). Wait for the kitchen, or ask them to mark it ready.`);
         return;
       }
       return act(() => D.rpc("driver_step", { p_job: id, p_step: "picked_up" }), "On the way.");
