@@ -2,7 +2,7 @@
    deliver with proof, and see what the company owes. The customer's phone
    number never reaches this app. */
 "use strict";
-const VERSION = "0.4.9";
+const VERSION = "0.4.10";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -105,12 +105,36 @@ function stopTracking() {
   if (S.watch != null) { navigator.geolocation.clearWatch(S.watch); S.watch = null; }
   if (S.wake) { S.wake.release().catch(() => {}); S.wake = null; }
 }
+let lastLocErr = 0; // 1 = blocked for this site, 2 = no location from the phone, 3 = too slow
 function hereOnce() {
   return new Promise((ok) => {
-    if (!navigator.geolocation) return ok(null);
-    navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
-      () => ok(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+    if (!navigator.geolocation) { lastLocErr = 2; return ok(null); }
+    navigator.geolocation.getCurrentPosition((p) => { lastLocErr = 0; ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }); },
+      (e) => { lastLocErr = (e && e.code) || 2; ok(null); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
   });
+}
+/* Go online needs location. Once a browser has blocked it, the page cannot ask again, so the
+   driver is shown how to allow it for this phone (Noor, Dec 22: "no option to allow location"). */
+function locationHelp() {
+  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && "ontouchend" in document);
+  const blocked = lastLocErr === 1;
+  const steps = !blocked
+    ? `<ol class="steps"><li>Turn on Location in your phone's settings.</li><li>Go outside or near a window if you are indoors.</li><li>Come back and tap Try again.</li></ol>`
+    : ios
+    ? `<ol class="steps"><li>Open the <b>Settings</b> app, then <b>Privacy &amp; Security</b>, then <b>Location Services</b>. Make sure it is on.</li>
+        <li>In the same list, tap your browser (<b>Safari Websites</b> or <b>Chrome</b>) and choose <b>While Using the App</b>.</li>
+        <li>In Safari, tap <b>aA</b> in the address bar, then <b>Website Settings</b>, then set <b>Location</b> to <b>Allow</b>.</li>
+        <li>Come back and tap Try again.</li></ol>`
+    : `<ol class="steps"><li>Tap the icon at the left of the address bar (a lock or two sliders).</li>
+        <li>Tap <b>Permissions</b> or <b>Site settings</b>, then set <b>Location</b> to <b>Allow</b>.</li>
+        <li>If Location is greyed out, turn on Location in your phone's settings first.</li>
+        <li>Come back and tap Try again.</li></ol>`;
+  sheet(`<h2>${blocked ? "Location is blocked for this app" : "We could not find your location"}</h2>
+    <p class="sub">Dispatch needs to see where you are while you are online. It is shared with your company only while you are online.</p>
+    ${steps}
+    <button class="btn btn-go btn-big btn-block" id="locRetry" type="button" style="margin-top:14px">Try again</button>`);
+  const b = $("locRetry");
+  if (b) b.onclick = () => { closeSheet(); const on = $("onlineBtn"); if (on) on.click(); };
 }
 
 /* ---------- views ---------- */
@@ -443,13 +467,17 @@ function bind() {
     $("outBtn").onclick = () => { if (S.me.online) { toast("Go offline before signing out."); return; } closeSheet(); stopTracking(); D.signOut(); S.me = null; render(); };
   };
   const on = $("onlineBtn");
-  if (on) on.onclick = () => act(async () => {
-    armSound(); askNotify();
+  if (on) on.onclick = async () => {
+    armSound();
+    /* Ask for location first, on its own: the notification prompt shown at the same moment could
+       hide the browser's location question. */
+    on.disabled = true; const label = on.innerHTML; on.innerHTML = "Finding your location\u2026";
     const here = await hereOnce();
-    if (!here) throw new Error("Allow location so dispatch can see where you are, then try again.");
+    on.disabled = false; on.innerHTML = label;
+    if (!here) { locationHelp(); return; }
     S.pos = here;
-    await D.rpc("driver_set_online", { p_online: true, p_lat: here.lat, p_lng: here.lng });
-  }, "You are online.");
+    act(async () => { await D.rpc("driver_set_online", { p_online: true, p_lat: here.lat, p_lng: here.lng }); askNotify(); }, "You are online.");
+  };
   const off = $("offlineBtn");
   if (off) off.onclick = () => act(() => D.rpc("driver_set_online", { p_online: false }), "You are offline.");
   document.querySelectorAll("[data-gotit]").forEach((b) => b.onclick = () => act(() => D.rpc("driver_got_it", { p_job: b.dataset.gotit })));

@@ -115,3 +115,7 @@
 .turn-left { flex: none; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .turn-left span { color: rgba(255,255,255,.7); font-weight: 500; font-size: .875rem; }
 @media (min-width: 760px) { .turn-bar { right: auto; width: 420px; } }
+
+/* Location help sheet (Go online) */
+.steps { margin: 12px 0 0; padding-left: 22px; display: grid; gap: 10px; font-size: 16px; line-height: 1.45; }
+.steps li::marker { font-weight: 700; color: var(--amber, #f5a524); }
