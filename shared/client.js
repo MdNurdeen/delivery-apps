@@ -148,9 +148,13 @@
     /* Proof photos: private bucket. Upload to <driver>/<job>/<file>. */
     async upload(path, blob) {
       const t = await token();
-      const r = await fetch(CONFIG.url + "/storage/v1/object/proofs/" + path, { method: "POST",
-        headers: { apikey: CONFIG.key, Authorization: "Bearer " + t, "Content-Type": blob.type || "image/jpeg" }, body: blob });
-      if (!r.ok) throw new Error("The photo did not upload. Check the connection and try again.");
+      const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 45000);
+      let r;
+      try { r = await fetch(CONFIG.url + "/storage/v1/object/proofs/" + path, { method: "POST", signal: ctrl.signal,
+        headers: { apikey: CONFIG.key, Authorization: "Bearer " + t, "Content-Type": blob.type || "image/jpeg" }, body: blob }); }
+      catch (e) { throw new Error("The photo did not upload. Check the connection and try again."); }
+      finally { clearTimeout(timer); }
+      if (!r.ok) throw new Error(r.status >= 500 ? "The photo did not upload. Try again in a moment." : "The photo was not accepted. Dispatch may have changed this job.");
       return path;
     },
     async photoUrl(path) {
@@ -278,5 +282,5 @@
     return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : String(p || ""); };
   /* "1 driver", "2 drivers" (#32). */
   const plural = (n, one, many) => `${n} ${Number(n) === 1 ? one : (many || one + "s")}`;
-  global.DUI = { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, recoveryScreen, canMap, phoneTxt, plural };
+  global.DUI = { ICONS, esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, recoveryScreen, canMap, phoneTxt, plural };
 })(window);
