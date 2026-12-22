@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.4.2";
+const VERSION = "0.4.3";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -62,14 +62,18 @@ function soundGate() {
   let bar = document.getElementById("soundGate");
   const blocked = D.signedIn() && S.cid && approved() && (!audio || audio.state !== "running");
   if (!blocked) { if (bar) bar.remove(); return; }
-  if (bar) return;
+  if (bar || !gateReady) return;
   bar = document.createElement("button"); bar.id = "soundGate"; bar.type = "button"; bar.className = "sound-gate";
   bar.innerHTML = icon("bell") + "<span>Tap here to turn on the new-job sound</span>";
   bar.onclick = () => { armAudio(); setTimeout(() => { soundGate(); if (audio && audio.state === "running") { toast("Job sound is on."); chime(); } }, 120); };
   document.body.appendChild(bar);
 }
+/* Try sound straight away: installed apps and browsers that know this site allow it without a tap.
+   Otherwise the first tap anywhere turns it on quietly; the bar only shows if no tap comes within a few seconds. */
+armAudio();
+var gateReady = false; setTimeout(() => { gateReady = true; soundGate(); }, 6000);
 setInterval(soundGate, 2000);
-document.addEventListener("visibilitychange", () => setTimeout(soundGate, 300));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) armAudio(); setTimeout(soundGate, 300); });
 function chime() {
   try {
     if (navigator.vibrate) navigator.vibrate([300, 120, 300]);

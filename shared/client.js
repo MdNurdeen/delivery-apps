@@ -97,7 +97,7 @@
       let on = false;
       try { const r = await fetch(CONFIG.url + "/auth/v1/settings", { headers: { apikey: CONFIG.key } }); const j = await r.json(); on = !!(j.external && j.external.google); } catch (e) { throw new Error("No connection. Check the internet and try again."); }
       if (!on) throw new Error("Google sign-in is not switched on yet. Use your email and password for now.");
-      location.href = CONFIG.url + "/auth/v1/authorize?provider=google&redirect_to=" + encodeURIComponent(location.href.split("#")[0]);
+      location.href = CONFIG.url + "/auth/v1/authorize?provider=google&prompt=select_account&redirect_to=" + encodeURIComponent(location.href.split("#")[0]);
     },
     linkError() {
       const h = new URLSearchParams(location.hash.slice(1));
