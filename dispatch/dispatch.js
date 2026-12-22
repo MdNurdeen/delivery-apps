@@ -619,12 +619,17 @@ function settingsHtml() {
 function bindSettings() {
   const c = S.company; let cut = c.cut_type, mode = c.assign_mode, ap = c.autopilot;
   document.querySelectorAll(".settings [data-view]").forEach((b) => b.onclick = async () => { S.view = "areas"; render(); });
-  document.querySelectorAll("[data-cut]").forEach((b) => b.onclick = () => { cut = b.dataset.cut; document.querySelectorAll("[data-cut]").forEach((x) => x.classList.toggle("on", x === b)); $("sCut").previousElementSibling.textContent = cut === "percent" ? "Percent you keep" : "Amount you keep"; });
+  document.querySelectorAll("[data-cut]").forEach((b) => b.onclick = () => { cut = b.dataset.cut; document.querySelectorAll("[data-cut]").forEach((x) => x.classList.toggle("on", x === b)); $("sCut").previousElementSibling.textContent = cut === "percent" ? "Percent you keep" : "Amount you keep";
+    /* Switching kind clears the number: $1.50 was being saved as 1.50% (Muse #26). */
+    if (b.dataset.cut !== (S.company.cut_type === "percent" ? "percent" : "fixed")) { $("sCut").value = ""; $("sCut").placeholder = cut === "percent" ? "e.g. 10 (%)" : "e.g. 1.50 ($)"; $("sCut").focus(); }
+    else $("sCut").value = cut === "percent" ? S.company.cut_value / 100 : (S.company.cut_value / 100).toFixed(2); });
   document.querySelectorAll("[data-mode]").forEach((b) => b.onclick = () => { mode = b.dataset.mode; document.querySelectorAll("[data-mode]").forEach((x) => x.classList.toggle("on", x === b));
     $("offerBox").hidden = mode !== "offer"; $("modeHint").textContent = mode === "offer" ? "The driver gets an offer and has a few seconds to take it." : "The job goes straight to the driver, who taps Got it."; });
   $("sAp").onclick = () => { ap = !ap; $("sAp").classList.toggle("on", ap); $("sAp").setAttribute("aria-checked", ap); };
   $("sSave").onclick = async () => {
     const v = (id) => $(id) ? $(id).value.trim() : "";
+    if (!v("sCut")) { toast(cut === "percent" ? "Enter the percent you keep." : "Enter the amount you keep."); $("sCut").focus(); return; }
+    if (cut === "percent" && !(num(v("sCut")) >= 0 && num(v("sCut")) <= 100)) { toast("Your cut must be between 0% and 100%."); $("sCut").focus(); return; }
     const cutV = cut === "percent" ? Math.round((num(v("sCut")) ?? -1) * 100) : dollars(v("sCut"));
     const p = { name: v("sName"), contact_name: v("sCn"), contact_email: v("sCe"), contact_phone: v("sCp"),
       base_cents: dollars(v("sB")), base_km: num(v("sK")), per_km_cents: dollars(v("sP")), cut_type: cut, cut_value: cutV,
