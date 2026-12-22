@@ -1,7 +1,7 @@
 /* Dispatch app, for delivery companies. This file: loading, the live screen, one order, messages and the map.
    pages.js: drivers, money, More and sign-up. Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.7.2";
+const VERSION = "0.7.3";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, toast, bindAuth, phoneTxt, plural, canMap } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, tab: "live", stack: [], up: 0,

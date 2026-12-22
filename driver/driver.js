@@ -2,7 +2,7 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.7.2";
+const VERSION = "0.7.3";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, colourOf, coBadge } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -54,7 +54,12 @@ async function refresh() {
     if (S.flow.saving || S.loadError || !S.jobs || S.jobs.queue.some((j) => j.id === S.flow.job.id)) return;
     closeFlow(); toast("Dispatch changed this job.");
   }
-  if (!sheetOpen()) render();
+  if (!sheetOpen()) return render();
+  /* "Who do you need?" open: show new message counts on it. */
+  if (S.contactJob && document.querySelector("#sheetRoot .who1, #sheetRoot .who2")) {
+    const j = queue().find((x) => x.id === S.contactJob);
+    if (j && PARTIES.map((k) => unread(j, k)).join() !== S.contactSig) contactSheet(j);
+  }
 }
 
 /* ---------- deliveries saved on the phone when there is no signal ----------
@@ -961,6 +966,7 @@ setInterval(() => { if (S.chat && !document.hidden && D.signedIn()) loadChat(); 
 
 /* Who the driver can reach. Whoever they are heading to comes first. */
 function contactSheet(j) {
+  S.contactJob = j.id; S.contactSig = PARTIES.map((k) => unread(j, k)).join();
   const before = j.status !== "picked_up", can = j.can_chat || { dispatch: true };
   const party = (k, big) => { const w = WHO[k], ph = w.phone && w.phone(j), n = unread(j, k), msg = !!can[k];
     const sub = msg || ph ? esc(w.name(j)) : `Dispatch can reach ${esc(custName(j))} for you`;
@@ -1025,7 +1031,9 @@ const link = D.takeLinkSession();
 if (link && link.type === "recovery") window.DUI.recoveryScreen($("root"), refresh);
 else { render(); loadSaved().then(refresh); }
 addEventListener("online", () => { if (D.signedIn() && !S.busy) refresh(); });
-setInterval(() => { if (D.signedIn() && S.me && !S.busy && !sheetOpen()) refresh(); }, 8000);
+/* Keeps checking while a sheet is open too (Noor, Dec 22: a customer message came while "Who do you
+   need?" was open and nothing showed). refresh() never redraws over an open sheet. */
+setInterval(() => { if (D.signedIn() && S.me && !S.busy) refresh(); }, 8000);
 /* Offer countdown. The full length is not sent, so the bar starts full when this phone first sees the offer. */
 const offerFull = {};
 let offerGone = 0;
