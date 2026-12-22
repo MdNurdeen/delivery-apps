@@ -2,7 +2,7 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -10,20 +10,23 @@ const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: fals
   flow: null,   // the finish-delivery page while it is open: { job, kind, file, url, note, error, saving }
   done: null,   // the job just delivered, until the driver moves on
   page: "",     // a page inside Earnings: "", "trips", "payments", "trip", "photo"
-  trip: null };
+  trip: null,
+  chat: null,   // the open chat: { job, party, msgs, open, draft, out }
+  companies: [], adding: false };   // every delivery company this driver belongs to; one is active at a time
 
 /* ---------- data ---------- */
 async function loadMe() {
-  try { S.me = await D.rpc("driver_me"); S.notDriver = false; S.paused = null; S.loadError = ""; S.newCode = false; try { localStorage.removeItem(JOINED); } catch (e) {} }
+  try { S.me = await D.rpc("driver_me"); S.notDriver = false; S.paused = null; S.wait = null; S.loadError = ""; S.newCode = false; try { localStorage.removeItem(JOINED); } catch (e) {} }
   catch (e) {
     if (/active driver|cannot do that/i.test(e.message)) {
       S.me = null;
       /* Paused by the company is not "not a driver" (Muse #9): show who paused them, not the join screen. */
-      try { const st = await D.rpc("driver_standing"); S.paused = st && st.status === "paused" ? st : null; } catch (er) { S.paused = null; }
+      try { const st = await D.rpc("driver_standing"); S.paused = st && st.status === "paused" ? st : null; S.wait = st && st.status === "active" && st.company_status !== "approved" ? st : null; } catch (er) { S.paused = null; S.wait = null; }
       S.notDriver = !S.paused;
     } else S.loadError = e.message;
   }
 }
+async function loadCompanies() { try { S.companies = (await D.rpc("driver_companies")) || []; } catch (e) {} }
 async function loadJobs() {
   try { S.jobs = await D.rpc("driver_jobs"); S.loadError = ""; } catch (e) { S.loadError = e.message; }
 }
@@ -42,7 +45,8 @@ async function refresh() {
   if (!D.signedIn()) return render();
   await sendSaved();
   await loadMe();
-  if (S.me) { await loadJobs(); if (!S.money || S.tab === "money" || S.done) await loadMoney(); noticeNew(); }
+  if (!S.me || !S.companies.length) await loadCompanies();
+  if (S.me) { await loadJobs(); noticeMessages(); if (!S.money || S.tab === "money" || S.done) await loadMoney(); noticeNew(); }
   if (S.me && S.me.online) startTracking(); else stopTracking();
   /* The finish page holds a photo and a half-typed note: leave it alone unless the job is gone. */
   if (S.flow) {
@@ -215,6 +219,7 @@ const nav = (lat, lng, addr) => lat != null ? `https://www.google.com/maps/dir/?
 Object.assign(window.DUI.ICONS || {}, {
   bag: '<path d="M5 8h14l1 12.5H4zM9 10.5V7a3 3 0 0 1 6 0v3.5"/>', locate: '<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5a8 8 0 0 1 16 0"/>', out: '<path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4"/>', nav: '<path d="M12 3 19 20l-7-4-7 4z"/>',
+  send: '<path d="M4 12 20 4l-5 16-3.5-6.5z"/>', swap: '<path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   head: '<path d="M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z"/>',
   nosig: '<path d="M3 3l18 18M5 12a10 10 0 0 1 4-2.4M19 12a10 10 0 0 0-5-2.8M2 8.5a15 15 0 0 1 4-2.6M22 8.5A15 15 0 0 0 11 5M8.5 15.5a5 5 0 0 1 6 0M12 19v.1"/>' });
 const tel = (p) => String(p || "").replace(/[^+0-9]/g, "");
@@ -228,14 +233,17 @@ const addr = (d) => esc(d.address || "") + (d.unit ? ", unit " + esc(d.unit) : "
 const bags = (j) => j.bag_count ? `${j.bag_count} bag${j.bag_count > 1 ? "s" : ""}` : "";
 const mk = (kind) => `<span class="mk ${kind}">${icon(kind === "shop" ? "store" : "pin")}</span>`;
 const stop = (kind, title, sub, right) => `<li>${mk(kind)}<span class="grow"><b>${title}</b>${sub ? `<span class="hint">${sub}</span>` : ""}</span>${right ? `<b class="right">${right}</b>` : ""}</li>`;
-const contactBtn = `<button class="sq" data-act="contact" type="button">${icon("chat")}<small>Contact</small></button>`;
+const unread = (j, k) => ((j.chats || {})[k] || {}).unread || 0;
+const unreadAll = (j) => PARTIES.reduce((n, k) => n + unread(j, k), 0);
+const dotN = (n) => n ? `<span class="n-dot">${n}</span>` : "";
+const contactBtn = (j) => `<button class="sq" data-act="contact" type="button">${icon("chat")}${dotN(unreadAll(j))}<small>Contact</small></button>`;
 const errLine = () => S.loadError ? `<div class="note note-err" role="alert">${esc(S.loadError)}</div>` : "";
 const savedLine = () => mySaved().length ? `<button class="note note-warn saved-line" id="savedBtn" type="button">${mySaved().length === 1 ? "1 delivery is" : mySaved().length + " deliveries are"} waiting to send. Tap to see.</button>` : "";
 
 /* Tab screens on the map */
 function offlineView(me) {
   const t = today();
-  return `<div class="topbar"><span class="pill"><span class="dot"></span>Offline</span><span class="grow"></span>${callCirc(me)}</div>
+  return `<div class="topbar"><button class="pill co-pill" id="coPill" type="button"><span class="dot"></span><span class="ell">Offline · ${esc(me.company)}</span>${icon("swap")}</button><span class="grow"></span>${callCirc(me)}</div>
     <section class="panel up">${errLine()}${savedLine()}<div class="grid2">
       <button class="box" data-tab="money" type="button"><span class="hint">Today</span><b class="fig">${S.money ? money(t.cents) : "…"}</b><span class="hint">${t.jobs.length} ${t.jobs.length === 1 ? "delivery" : "deliveries"}</span></button>
       <button class="box" data-tab="money" type="button"><span class="hint">Owed to you</span><b class="fig">${S.money ? money(S.money.owed_cents) : "…"}</b><span class="hint ell">by ${esc(me.company)}</span></button></div>
@@ -263,11 +271,15 @@ function newJobView(j, offer) {
 }
 /* Something new while already on a job: a card under the turn banner, never over the whole map. */
 function popCard(q, offers) {
+  const m = newMessage();
   const o = offers[0], j = q.slice(1).find((x) => !x.seen);
   if (o) return `<div class="pop"><div class="row"><b class="grow">New offer · ${money(o.pay_cents)}</b><b data-expires="${esc(o.expires_at)}"></b></div><p class="hint">${esc(o.pickup_name)}${o.distance_km ? " · " + km(o.distance_km) : ""}</p>
     <div class="act-row"><button class="btn btn-s pass" data-offer-no="${esc(o.id)}" type="button">Pass</button><button class="btn btn-go grow" data-offer-yes="${esc(o.id)}" type="button">Take it</button></div></div>`;
   if (j) return `<div class="pop"><b>Next job added · ${money(j.pay_cents)}</b><p class="hint">${esc((j.pickup || {}).name)}${j.ready_at ? " · " + esc(readyShort(j)) : ""}</p>
     <button class="btn btn-go btn-block" data-gotit="${esc(j.id)}" type="button">Got it</button></div>`;
+  if (m) { const w = WHO[m.party], quick = w.quick(m.job)[0];
+    return `<div class="pop talk ${w.cls}" data-mj="${esc(m.job.id)}" data-mp="${m.party}" data-mid="${esc(m.last_id)}"><button class="phead" data-open-chat="${m.party}" type="button">${icon(w.ic)}<b class="grow">${w.role}</b><span class="ell">${esc(w.name(m.job))}</span></button>
+      <p class="pmsg">${esc(m.last)}</p><div class="row pbtns"><button class="btn sendq grow" data-quick="${esc(quick)}" data-party="${m.party}" type="button">${esc(quick)}</button><button class="btn btn-s" data-open-chat="${m.party}" type="button">Reply</button><button class="icon-btn" data-hush type="button" aria-label="Close this message">${icon("x")}</button></div></div>`; }
   return "";
 }
 function driveView(j, q, offers) {
@@ -278,7 +290,7 @@ function driveView(j, q, offers) {
       <button class="handle" data-act="details" type="button" aria-label="Job details"></button>${errLine()}${savedLine()}
       <p class="eta" id="etaTxt">${to.lat == null ? "No map point for this address" : "Finding the way…"}</p>
       <button class="row place-row" data-act="details" type="button">${mk(toCustomer ? "drop" : "shop")}<span class="grow"><b>${toCustomer ? addr(d) : esc(p.name)}</b><span class="hint ell">${toCustomer ? esc(custName(j)) : esc(p.address || "")}</span></span>${tag ? `<span class="chip">${esc(tag)}</span>` : ""}</button>
-      <div class="act-row">${contactBtn}<button class="btn btn-go main" data-act="${toCustomer ? "atdoor" : "arrived"}" type="button">I'm here</button></div></section>`;
+      <div class="act-row">${contactBtn(j)}<button class="btn btn-go main" data-act="${toCustomer ? "atdoor" : "arrived"}" type="button">I'm here</button></div></section>`;
 }
 function restaurantView(j, q, offers) {
   const p = j.pickup || {}, d = j.dropoff || {}, ready = isReady(j), m = j.ready_at ? minsFrom(j.ready_at) : 0;
@@ -291,7 +303,7 @@ function restaurantView(j, q, offers) {
       ${j.dispatch_note ? `<h2>Note from dispatch</h2><p>${esc(j.dispatch_note)}</p>` : ""}
       <h2>Then deliver to</h2><p>${addr(d)}${j.distance_km ? ` <span class="hint">· ${km(j.distance_km)}</span>` : ""}</p></main>
     <div class="foot" data-job="${esc(j.id)}">${ready ? "" : `<p class="hint center">You can pick up when the food is almost ready.</p>`}
-      <div class="act-row">${contactBtn}<button class="btn btn-go main ${ready ? "" : "dim"}" data-act="picked" type="button">I have the food</button></div></div>`;
+      <div class="act-row">${contactBtn(j)}<button class="btn btn-go main ${ready ? "" : "dim"}" data-act="picked" type="button">I have the food</button></div></div>`;
 }
 function customerView(j, q, offers) {
   const d = j.dropoff || {}, door = d.handoff_mode === "door", who = esc(custName(j));
@@ -300,7 +312,7 @@ function customerView(j, q, offers) {
     ${d.notes ? `<div class="box warn"><b>${esc(d.notes)}</b><br><span class="small">Note from ${who}</span></div>` : ""}
     <p class="ask"><b>${door ? `${who} asked you to leave it at the door` : `Hand it to ${who}`}</b><br><span class="hint">${door ? "Take a photo so everyone knows it arrived." : "A photo is optional."}</span></p>
     <button class="btn btn-go main" data-act="${door ? "door" : "handed"}" type="button">${door ? icon("camera") + "Leave at door" : "Handed to " + who}</button>
-    <div class="grid2 gap-top"><button class="btn btn-s" data-act="${door ? "handed" : "door"}" type="button">${door ? "Handed to " + who : "Leave at door"}</button><button class="btn btn-s" data-act="contact" type="button">${icon("chat")}Contact</button></div>
+    <div class="grid2 gap-top"><button class="btn btn-s" data-act="${door ? "handed" : "door"}" type="button">${door ? "Handed to " + who : "Leave at door"}</button><button class="btn btn-s" data-act="contact" type="button">${icon("chat")}Contact${dotN(unreadAll(j))}</button></div>
     <button class="linkish" data-act="notyet" type="button">Not there yet? Back to the map</button></section>`;
 }
 /* Finish page: photo (needed at the door, or a note), then one button. */
@@ -401,9 +413,38 @@ function accountView(me) {
     <h2>Alerts</h2><ul class="list"><li class="li">${icon("bell")}<span class="grow"><b>New-job alerts</b><span class="hint">They ring while this app is open. Phones pause web apps in the background.</span></span>${perm === "granted" ? `<span class="badge green">On</span>` : perm === "default" ? `<button class="btn btn-s" id="notifyBtn" type="button">Turn on</button>` : `<span class="badge">Off</span>`}</li>
       <li><button class="li" id="soundBtn" type="button">${icon("bell")}<b class="grow">Test the sound</b>${icon("chev")}</button></li></ul>
     ${installed ? "" : `<h2>App</h2><div class="box"><b>Put Driver on your home screen</b><br><span class="hint">${installPrompt ? "It then opens full screen, like any other app." : ios ? "In Safari, tap the Share button, then Add to Home Screen." : "Open your browser menu, then tap Install app or Add to Home screen."}</span>${installPrompt ? `<button class="btn btn-go btn-block gap-top" id="instBtn" type="button">Install</button>` : ""}</div>`}
-    <h2>Company</h2><ul class="list">${me.company_phone ? `<li><a class="li" href="tel:${esc(tel(me.company_phone))}">${icon("phone")}<b class="grow">Call dispatch</b>${icon("chev")}</a></li>` : ""}
+    <h2>Delivery companies</h2>${companyList()}<ul class="list">${me.company_phone ? `<li><a class="li" href="tel:${esc(tel(me.company_phone))}">${icon("phone")}<b class="grow ell">Call ${esc(me.company)}</b>${icon("chev")}</a></li>` : ""}
       <li><button class="li" id="outBtn" type="button">${icon("out")}<span class="grow"><b>Sign out</b>${me.online ? `<span class="hint">Go offline first</span>` : ""}</span></button></li></ul>
     <p class="version">Driver · v${VERSION}</p></main>`;
+}
+/* The driver's companies. Jobs, chats, pay and location stay inside the active one. */
+function companyList() {
+  return `<ul class="list cos">${S.companies.map((c) => { const ok = c.status === "active" && c.company_status === "approved";
+    return `<li class="li"><span class="grow"><b>${esc(c.company)}</b>${!ok ? `<span class="hint">${c.status === "paused" ? "They paused you" : "Waiting for approval"}</span>` : c.current ? `<span class="hint">You drive for them now</span>` : ""}</span>
+      ${c.current ? `<span class="badge ${ok ? "green" : ""}">${ok ? "Active" : "Selected"}</span>` : ok ? `<button class="btn btn-s" data-switch="${esc(c.id)}" type="button">Switch</button>` : ""}</li>`; }).join("")}
+    <li><button class="li" data-add-co type="button">${icon("plus")}<b class="grow">Add a company</b>${icon("chev")}</button></li></ul>`;
+}
+function bindCompanies(root) {
+  root.querySelectorAll("[data-switch]").forEach((b) => b.onclick = () => switchTo(b.dataset.switch));
+  root.querySelectorAll("[data-add-co]").forEach((b) => b.onclick = () => { closeSheet(); S.adding = true; render(); scrollTo(0, 0); });
+}
+async function companySheet() {
+  await loadCompanies(); sheet(`<h2>Who are you driving for?</h2><p class="hint">You see one company's jobs at a time. Pay is kept separate for each.</p>${companyList()}`, render);
+  bindCompanies($("sheetRoot"));
+}
+async function switchTo(id) {
+  const c = S.companies.find((x) => x.id === id); if (!c || S.busy) return;
+  if (S.me && queue().length) return toast("Finish or give back your job before switching.");
+  if (S.me && mySaved().some((x) => !x.error)) return toast("A delivery is still waiting to send. Get signal first, then switch.");
+  S.busy = "1"; const wasOn = S.me && S.me.online;
+  try { await D.rpc("driver_switch", { p_driver: id }); }
+  catch (e) { S.busy = ""; return toast(e.message); }
+  S.busy = ""; closeSheet(); forget(); await refresh();
+  toast(`You now drive for ${c.company}.${wasOn ? " Go online when you are ready." : ""}`);
+}
+/* Everything on screen belongs to one company: clear it when the company or the person changes. */
+function forget() {
+  stopTracking(); stopRing(); Object.assign(S, { me: null, jobs: null, money: null, trips: null, trip: null, photo: null, chat: null, done: null, savedPage: false, paused: null, wait: null, notDriver: false, companies: [], tab: "jobs", page: "" }); known = null; lastHtml = "";
 }
 const JOINED = "delivery-driver-joined";
 function joinedPending() {
@@ -414,19 +455,19 @@ function waitingView(j) {
     <h1>You have joined ${esc(j.company)}</h1>
     <p class="sub" style="margin-top:8px">${esc(j.company)} is still waiting for approval. You can go online and get jobs as soon as they are approved.</p>
     <button class="btn btn-go btn-big btn-block" id="againBtn" type="button" style="margin-top:20px">Check again</button>
-    <button class="btn btn-s btn-block" id="codeBtn" type="button" style="margin-top:12px">I have a different code</button>
+    <button class="btn btn-s btn-block" id="codeBtn" type="button" style="margin-top:12px">${S.companies.length ? "Add another company" : "I have a different code"}</button>${S.companies.length > 1 ? companyList() : ""}
     <button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:12px">Sign out (${esc(D.email())})</button>
     <p class="version">Driver · v${VERSION}</p></div>`;
 }
 function joinView() {
   return `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("nav")}</span>Driver</div>
-    <h1>Join your delivery company</h1>
-    <p class="sub">Your dispatcher gives you a 10-character code.</p>
+    <h1>${S.adding ? "Add a delivery company" : "Join your delivery company"}</h1>
+    <p class="sub">${S.adding ? "Their dispatcher gives you a 10-character code. You stay with your other companies." : "Your dispatcher gives you a 10-character code."}</p>
     <form id="joinForm" novalidate><div class="field"><label for="joinCode">Code</label>
       <input id="joinCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14"></div>
       <div id="joinErr"></div>
       <button class="btn btn-go btn-big btn-block" type="submit" style="margin-top:18px">Join</button></form>
-    <button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:14px">Sign out (${esc(D.email())})</button>
+    ${S.adding ? `<button class="btn btn-s btn-block" id="addBack" type="button" style="margin-top:14px">Back</button>` : `<button class="btn btn-s btn-block" id="outBtn" type="button" style="margin-top:14px">Sign out (${esc(D.email())})</button>`}
     <p class="version">Driver · v${VERSION}</p></div>`;
 }
 /* ---------- the map (lives outside #root so re-renders do not reload it) ---------- */
@@ -603,6 +644,7 @@ function drawMap() {
 /* ---------- which screen ---------- */
 function screen() {
   if (S.flow) return "finish";
+  if (S.chat) return "chat";
   if (S.savedPage) return "saved";
   if (S.done) return "done";
   if (!S.me.online) return "offline";
@@ -628,24 +670,28 @@ function render() {
     $("root").innerHTML = `<section class="panel tall signin">${authHtml("Sign in to start driving", "Use the Google account your company added.", S.authMode, S.error, S.notice).replace(icon("car") + "</span>Delivery", icon("nav") + "</span>Driver").replace(/<p class="hint"[^>]*>Use the Google[^<]*<\/p>/, "")}<span class="credit">© OpenStreetMap · OpenFreeMap</span></section>`;
     bindAuth(S, render, refresh); return;
   }
-  const out = () => { D.signOut(); S.me = null; S.paused = null; S.notDriver = false; render(); };
-  if (S.notDriver && joinedPending() && !S.newCode) { showMap(false);
-    return paint(waitingView(joinedPending()), () => {
+  const out = () => { D.signOut(); forget(); render(); };
+  if (S.adding) { showMap(false); return paint(joinView(), bindJoin); }
+  const pend = S.wait || joinedPending();
+  if (S.notDriver && pend && !S.newCode) { showMap(false);
+    return paint(waitingView(pend), () => { bindCompanies($("root"));
       $("againBtn").onclick = async () => { await refresh(); if (S.notDriver) toast("Still waiting for approval."); };
-      $("codeBtn").onclick = () => { S.newCode = true; render(); }; $("outBtn").onclick = out; }); }
+      $("codeBtn").onclick = () => { S.adding = S.companies.length > 0; S.newCode = !S.adding; render(); }; $("outBtn").onclick = out; }); }
   if (S.paused) { const p = S.paused; showMap(false);
-    return paint(`<header class="hd"><h1 class="grow">Driver</h1></header><main class="page with-foot"><div class="box"><b class="t17">${esc(p.company)} paused you</b><p class="hint">You can't go online until they turn you back on. Your trips and earnings are safe, and you don't need a new code.</p></div></main>
-      <div class="foot">${p.company_phone ? `<a class="btn btn-go main" href="tel:${esc(tel(p.company_phone))}">${icon("phone")}Call ${esc(p.company)}</a>` : ""}<button class="btn btn-s btn-block gap-top" id="pausedAgain" type="button">Check again</button><button class="linkish" id="pausedOut" type="button">Sign out</button></div>`, () => {
+    return paint(`<header class="hd"><h1 class="grow">Driver</h1></header><main class="page with-foot"><div class="box"><b class="t17">${esc(p.company)} paused you</b><p class="hint">You can't go online until they turn you back on. Your trips and earnings are safe, and you don't need a new code.</p></div><h2>Delivery companies</h2>${companyList()}</main>
+      <div class="foot">${p.company_phone ? `<a class="btn btn-go main" href="tel:${esc(tel(p.company_phone))}">${icon("phone")}Call ${esc(p.company)}</a>` : ""}<button class="btn btn-s btn-block gap-top" id="pausedAgain" type="button">Check again</button><button class="linkish" id="pausedOut" type="button">Sign out</button></div>`, () => { bindCompanies($("root"));
       $("pausedAgain").onclick = async () => { await refresh(); if (S.paused) toast("Still paused."); }; $("pausedOut").onclick = out; }); }
   if (S.notDriver) { showMap(false); return paint(joinView(), bindJoin); }
   if (!S.me) { showMap(false);
     return paint(`<div class="wrap"><p class="empty">${S.loadError ? esc(S.loadError) : "Loading…"}</p>${S.loadError ? `<button class="btn btn-s btn-block" id="retryBtn" type="button">Try again</button>` : ""}</div>`,
       () => { const b = $("retryBtn"); if (b) b.onclick = refresh; }); }
   const me = S.me;
-  if (S.tab !== "jobs") { showMap(false);
+  if (S.tab !== "jobs") { showMap(false); document.body.classList.remove("chatting");
     const v = S.tab === "account" ? accountView(me) : S.page === "trips" ? tripsView() : S.page === "payments" ? paymentsView() : S.page === "trip" && S.trip ? tripView(S.trip) : S.page === "photo" && S.trip ? photoView(S.trip) : moneyView();
     return paint(v + (S.page === "trip" || S.page === "photo" ? "" : tabbar()), bind); }
   const v = screen(), q = queue(), offers = (S.jobs && S.jobs.offers) || [], j = q[0];
+  document.body.classList.toggle("chatting", v === "chat");
+  if (v === "chat") { showMap(false); return paint(chatView(S.chat), bindChat); }
   const onMap = ["offline", "waiting", "offer", "new", "drive", "door"].includes(v);
   const html = v === "finish" ? finishView(S.flow) : v === "saved" ? savedView() : v === "done" ? doneView(S.done) : v === "shop" ? restaurantView(j, q, offers)
     : v === "offline" ? offlineView(me) + tabbar() : v === "waiting" ? waitingJobView(me) + tabbar() : v === "offer" ? newJobView(offers[0], true)
@@ -699,13 +745,22 @@ function bind() {
     const here = S.pos || await hereOnce(); if (!here) return locationHelp();
     S.pos = S.pos || here; CAM.follow = true; CAM.key = ""; drawMap();
   });
+  on("coPill", companySheet); bindCompanies($("root"));
+  /* Answers go to the message on screen, even if a newer one from someone else has just arrived. */
+  const shown = (b) => { const x = b.closest("[data-mj]").dataset, job = queue().find((j) => j.id === x.mj); return job && { job, party: x.mp, last_id: x.mid }; };
+  each("[data-open-chat]", (b) => { const m = shown(b); if (m) openChat(m.job, m.party); });
+  each("[data-hush]", (b) => { const m = shown(b); if (m) hush(m); render(); });
+  each("[data-quick]", async (b) => { const m = shown(b); if (!m) return; b.disabled = true;
+    try { await D.rpc("driver_chat_send", { p_job: m.job.id, p_party: m.party, p_body: b.dataset.quick, p_id: uuid() }); hush(m); toast("Sent to " + WHO[m.party].to(m.job) + "."); render();
+      D.rpc("driver_chat", { p_job: m.job.id, p_party: m.party }).catch(() => {}); }
+    catch (e) { b.disabled = false; toast(e.message); } });
   on("notifyBtn", async () => { await askNotify(); render(); });
   on("soundBtn", () => { armSound(); ringOnce(); toast("This is the new-job sound."); });
   on("instBtn", async () => { installPrompt.prompt(); await installPrompt.userChoice.catch(() => {}); installPrompt = null; render(); });
   on("outBtn", () => {
     if (S.me.online) return toast("Go offline before signing out.");
     if (mySaved().some((x) => !x.error)) return toast("A delivery is still waiting to send. Get signal first, then sign out.");
-    stopTracking(); D.signOut(); Object.assign(S, { me: null, jobs: null, money: null, trips: null, trip: null, photo: null, tab: "jobs", page: "" }); known = null; render();
+    D.signOut(); forget(); render();
   });
   on("onlineBtn", async () => {
     const b = $("onlineBtn"); armSound();
@@ -774,23 +829,107 @@ async function finish() {
   }
   f.saving = false; S.busy = ""; lastHtml = ""; render(); scrollTo(0, 0); refresh();
 }
-/* Who the driver can reach. Whoever they are heading to comes first. Colours match the route lines:
-   restaurant navy, customer yellow, dispatch green. */
+/* ---------- chats ----------
+   Three conversations that must never be mistaken for each other. Colours match the route lines:
+   restaurant navy, customer yellow, dispatch green. The role is the title, each has its own facts
+   under it, and the send button says who gets it. */
+const PARTIES = ["customer", "restaurant", "dispatch"];
+const uuid = () => crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+const WHO = {
+  customer: { cls: "cust", ic: "user", role: "Customer", name: custName, to: (j) => custName(j), send: "Send to customer",
+    quick: (j) => j.status === "picked_up" ? ["I'm on my way", "I'm outside", "Which door?"] : ["I'm picking up your order", "Running a little late"],
+    strip: (j) => { const d = j.dropoff || {}; return `<div class="row">${icon("pin")}<span class="grow"><b>${addr(d)}</b><span class="hint">${d.handoff_mode === "door" ? "Leave at door" : "Hand to the customer"}${d.notes ? " · " + esc(d.notes) : ""}</span></span></div>`; } },
+  restaurant: { cls: "rest", ic: "store", role: "Restaurant", name: (j) => (j.pickup || {}).name || "Restaurant", to: () => "the restaurant", send: "Send to restaurant", phone: (j) => (j.pickup || {}).phone,
+    quick: (j) => j.status === "picked_up" ? ["Something is missing"] : ["I'm here", "Is it ready?", "On my way"],
+    strip: (j) => `<div class="row facts"><span class="grow"><span class="hint">Order</span><b class="t20">${esc(j.order_code)}</b></span>${j.bag_count ? `<span><span class="hint">Bags</span><b>${j.bag_count}</b></span>` : ""}${j.ready_at ? `<span><span class="hint">Ready</span><b>${esc(hm(j.ready_at))}</b></span>` : ""}</div>` },
+  dispatch: { cls: "disp", ic: "head", role: "Dispatch", name: () => S.me ? S.me.company : "", to: () => "dispatch", send: "Send to dispatch", phone: () => S.me && S.me.company_phone,
+    quick: () => ["OK", "Please call me"],
+    strip: (j) => { const n = queue().find((x) => x.id !== j.id); return `<div class="row facts"><span class="grow"><span class="hint">This job</span><b>${esc(j.order_code)}</b></span>${n ? `<span class="grow"><span class="hint">Next job</span><b>${esc(n.order_code)}</b></span>` : ""}</div>`; } } };
+const problemsFor = (j) => [j.status !== "picked_up" ? ["restaurant_late", "Restaurant is late"] : ["customer_not_answering", "Customer not answering"], ["cannot_find_address", "Can't find the address"], ["other", "Something else"]];
+
+/* The newest unread message the driver has not closed, from any job in the queue. */
+const HUSH = "delivery-driver-hushed";
+const hushed = () => { try { return JSON.parse(localStorage.getItem(HUSH) || "[]"); } catch (e) { return S.hushed || []; } };
+const hush = (m) => { const a = [m.last_id, ...hushed()].slice(0, 40); S.hushed = a; try { localStorage.setItem(HUSH, JSON.stringify(a)); } catch (e) {} };
+function newMessage() {
+  const seen = hushed(), all = [];
+  queue().forEach((job) => PARTIES.forEach((party) => { const c = (job.chats || {})[party]; if (c && c.unread && !seen.includes(c.last_id)) all.push(Object.assign({ job, party }, c)); }));
+  return all.sort((a, b) => new Date(b.at) - new Date(a.at))[0] || null;
+}
+let toldId = null;
+function noticeMessages() {
+  const m = newMessage(); if (!m || m.last_id === toldId) return;
+  toldId = m.last_id; if (S.chat && S.chat.job.id === m.job.id && S.chat.party === m.party) return;
+  const line = `${WHO[m.party].role}: ${m.last}`;
+  try { if (navigator.vibrate) navigator.vibrate([120, 80, 120]); } catch (e) {}
+  if (actx && actx.state === "running") [[660, 0], [880, .14]].forEach(([f, at]) => { const t = actx.currentTime + at, o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.35, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .2); o.connect(g).connect(actx.destination); o.start(t); o.stop(t + .22); });
+  if (S.tab !== "jobs" || S.flow || S.done || S.chat) toast(line);
+  if (document.hidden && "Notification" in window && Notification.permission === "granted" && navigator.serviceWorker)
+    navigator.serviceWorker.ready.then((r) => r.showNotification(WHO[m.party].role, { body: m.last, tag: "msg-" + m.party, renotify: true, icon: "icon-192.png" })).catch(() => {});
+}
+async function openChat(job, party) {
+  closeSheet(); S.chat = { job, party, msgs: null, open: true, draft: "", out: [], error: "" }; render(); await loadChat();
+}
+async function loadChat() {
+  const c = S.chat; if (!c) return;
+  try {
+    const x = await D.rpc("driver_chat", { p_job: c.job.id, p_party: c.party }); if (S.chat !== c) return;
+    c.msgs = x.messages; c.open = x.open; c.error = ""; c.out = c.out.filter((m) => !x.messages.some((y) => y.id === m.id));
+    const live = queue().find((j) => j.id === c.job.id); if (live) { c.job = live; if ((live.chats || {})[c.party]) live.chats[c.party].unread = 0; }
+  } catch (e) { if (S.chat !== c) return; if (/job not found/i.test(e.message)) { S.chat = null; toast("This job is no longer yours."); return render(); } c.error = e.message; }
+  drawChat();
+}
+function chatView(c) {
+  const w = WHO[c.party], j = c.job, ph = w.phone && w.phone(j);
+  return `<div class="chat ${w.cls}"><header class="ch"><button class="icon-btn" id="chatBack" type="button" aria-label="Back">${icon("left")}</button><span class="pic">${icon(w.ic)}</span><span class="grow"><b class="role">${w.role}</b><span class="ell">${esc(w.name(j))}</span></span>${ph ? `<a class="icon-btn cbtn" href="tel:${esc(tel(ph))}" aria-label="Call ${esc(w.to(j))}">${icon("phone")}</a>` : ""}</header>
+    <div class="strip">${w.strip(j)}</div><div class="msgs" id="msgs" role="log" aria-live="polite"></div>
+    <form class="chat-foot" id="chatForm">${c.party === "dispatch" ? `<div class="chips-row">${problemsFor(j).map(([k, l]) => `<button class="chip-b warnc" data-problem="${k}" type="button">${l}</button>`).join("")}</div>` : ""}
+      <div class="chips-row">${w.quick(j).map((t) => `<button class="chip-b" data-say="${esc(t)}" type="button">${esc(t)}</button>`).join("")}</div>
+      <textarea id="chatIn" rows="1" maxlength="500" aria-label="Message to ${esc(w.to(j))}" placeholder="Write to ${esc(w.to(j))}"></textarea>
+      <button class="btn btn-block sendto" type="submit">${icon("send")}${w.send}</button></form><p class="chat-closed" id="chatClosed" hidden>This delivery is finished, so the chat is closed.</p></div>`;
+}
+function drawChat() {
+  const c = S.chat, el = $("msgs"); if (!c || !el) return;
+  const all = [...(c.msgs || []), ...c.out], lastMine = [...(c.msgs || [])].reverse().find((m) => m.mine);
+  const html = (c.error ? `<div class="note note-err">${esc(c.error)}</div>` : "") + (!c.msgs && !c.error ? `<p class="empty">Loading…</p>` : !all.length ? `<p class="empty">No messages yet.${c.party !== "dispatch" ? " Dispatch can read this chat too." : ""}</p>` : all.map((m) =>
+    `<div class="msg ${m.mine ? "me" : ""}">${esc(m.body)}</div><p class="when ${m.mine ? "me" : ""}">${m.failed ? `<button class="err" data-again="${esc(m.id)}" type="button">Not sent. Tap to try again</button>` : m.pending ? "Sending…" : esc(clock(m.at)) + (m === lastMine ? (m.read ? " · Seen" : " · Sent") : "")}</p>`).join(""));
+  if (el._h !== html) { const low = el.scrollHeight - el.scrollTop - el.clientHeight < 80; el._h = html; el.innerHTML = html; if (low || c.jump) el.scrollTop = el.scrollHeight; c.jump = false;
+    el.querySelectorAll("[data-again]").forEach((b) => b.onclick = () => pushOut(c, c.out.find((m) => m.id === b.dataset.again))); }
+  $("chatForm").hidden = !c.open; $("chatClosed").hidden = c.open;
+}
+/* The id is made on the phone: a message tried twice on a bad connection arrives once. */
+async function pushOut(c, m) {
+  if (!m) return; m.pending = true; m.failed = false; drawChat();
+  try { await D.rpc("driver_chat_send", { p_job: c.job.id, p_party: c.party, p_body: m.body, p_id: m.id }); m.pending = false; if (S.chat === c) await loadChat(); }
+  catch (e) { m.pending = false; m.failed = true; if (!isOffline(e)) toast(e.message); if (S.chat === c) drawChat(); }
+}
+function say(text) { const c = S.chat, m = { id: uuid(), mine: true, body: text, at: new Date().toISOString() }; c.out.push(m); c.jump = true; pushOut(c, m); }
+function bindChat() {
+  const c = S.chat, inp = $("chatIn"), fit = () => { inp.style.height = "auto"; inp.style.height = Math.min(120, inp.scrollHeight) + "px"; };
+  c.jump = true; inp.value = c.draft; fit(); inp.oninput = () => { c.draft = inp.value; fit(); };
+  $("chatBack").onclick = () => { S.chat = null; render(); refresh(); };
+  $("chatForm").onsubmit = (e) => { e.preventDefault(); const v = inp.value.trim(); if (!v) return inp.focus(); inp.value = c.draft = ""; fit(); say(v); };
+  document.querySelectorAll("[data-say]").forEach((b) => b.onclick = () => say(b.dataset.say));
+  document.querySelectorAll("[data-problem]").forEach((b) => b.onclick = async () => { b.disabled = true;
+    try { await D.rpc("driver_problem", { p_job: c.job.id, p_problem: b.dataset.problem }); say("Problem: " + b.textContent); } catch (e) { toast(e.message); } b.disabled = false; });
+  drawChat();
+}
+setInterval(() => { if (S.chat && !document.hidden && D.signedIn()) loadChat(); }, 4000);
+
+/* Who the driver can reach. Whoever they are heading to comes first. */
 function contactSheet(j) {
-  const p = j.pickup || {}, before = j.status !== "picked_up", co = S.me.company, ph = S.me.company_phone;
-  const party = (cls, ic, role, name, btn) => `<div class="${cls}"><span class="pic">${icon(ic)}</span><span class="grow"><b class="role">${role}</b><span class="small">${name}</span></span>${btn}</div>`;
-  const call = (n, who) => n ? `<a class="btn pcall" href="tel:${esc(tel(n))}" aria-label="Call ${who}">${icon("phone")}Call</a>` : "";
-  const shop = party((before ? "who1" : "who2") + " rest", "store", "Restaurant", esc(p.name), call(p.phone, "the restaurant"));
-  const disp = party((before ? "who2" : "who1") + " disp", "head", "Dispatch", esc(co), call(ph, "dispatch"));
-  const cust = party("who2 cust", "user", "Customer", `Dispatch can reach ${esc(custName(j))} for you`, "");
-  const problems = [before ? ["restaurant_late", "Restaurant is late"] : ["customer_not_answering", "Customer not answering"], ["cannot_find_address", "Can't find the address"], ["other", "Something else"]];
-  sheet(`<h2>Who do you need?</h2>${before ? shop + disp + cust : disp + cust + shop}
-    <h2 class="gap-top">Tell dispatch about a problem</h2><div class="probs">${problems.map(([k, l]) => `<button class="btn btn-s" data-problem="${k}" type="button">${l}</button>`).join("")}</div>
-    <div class="field"><label for="msgIn">Message to dispatch</label><textarea id="msgIn" maxlength="500"></textarea></div>
-    <button class="btn btn-block disp sendto" id="msgBtn" type="button">Send to dispatch</button>
-    <p class="hint center">For an answer, call. Replies don't show here yet.</p>`, render);
-  document.querySelectorAll("[data-problem]").forEach((b) => b.onclick = () => { closeSheet(); act(() => D.rpc("driver_problem", { p_job: j.id, p_problem: b.dataset.problem }), "Dispatch can see the problem."); });
-  $("msgBtn").onclick = () => { const v = $("msgIn").value.trim(); if (!v) return $("msgIn").focus(); closeSheet(); act(() => D.rpc("job_message", { p_job: j.id, p_body: v }), "Sent to dispatch."); };
+  const before = j.status !== "picked_up", can = j.can_chat || { dispatch: true };
+  const party = (k, big) => { const w = WHO[k], ph = w.phone && w.phone(j), n = unread(j, k), msg = !!can[k];
+    const sub = msg || ph ? esc(w.name(j)) : `Dispatch can reach ${esc(custName(j))} for you`;
+    if (big) return `<div class="who1 ${w.cls}"><div class="row"><span class="pic">${icon(w.ic)}</span><span class="grow"><b class="role">${w.role}${dotN(n)}</b><span class="small ell">${sub}</span></span></div>
+      <div class="row pcalls">${msg ? `<button class="btn pcall grow" data-chat="${k}" type="button">${icon("chat")}Message</button>` : ""}${ph ? `<a class="btn pcall grow" href="tel:${esc(tel(ph))}">${icon("phone")}Call</a>` : ""}</div></div>`;
+    return `<div class="who2 ${w.cls}"><span class="pic">${icon(w.ic)}</span><span class="grow"><b class="role">${w.role}${dotN(n)}</b><span class="small ell">${sub}</span></span>
+      ${msg ? `<button class="btn pcall" data-chat="${k}" type="button" aria-label="Message ${esc(w.to(j))}">${icon("chat")}</button>` : ""}${ph ? `<a class="btn pcall" href="tel:${esc(tel(ph))}" aria-label="Call ${esc(w.to(j))}">${icon("phone")}</a>` : ""}</div>`; };
+  /* The big card is whoever they are heading to, if that person can be reached from here. */
+  const first = before ? "restaurant" : can.customer ? "customer" : "dispatch", order = [first, ...(before ? ["dispatch", "customer"] : ["customer", "dispatch", "restaurant"]).filter((k) => k !== first)];
+  sheet(`<h2>Who do you need?</h2>${order.map((k, i) => party(k, !i)).join("")}`, render);
+  document.querySelectorAll("[data-chat]").forEach((b) => b.onclick = () => openChat(j, b.dataset.chat));
 }
 function detailsSheet(j) {
   const p = j.pickup || {}, d = j.dropoff || {}, before = j.status !== "picked_up", rest = queue().slice(1);
@@ -807,14 +946,16 @@ function detailsSheet(j) {
   };
 }
 function bindJoin() {
-  $("outBtn").onclick = () => { D.signOut(); S.me = null; S.notDriver = false; render(); };
+  if ($("outBtn")) $("outBtn").onclick = () => { D.signOut(); forget(); render(); };
+  if ($("addBack")) $("addBack").onclick = () => { S.adding = false; render(); };
   $("joinForm").onsubmit = async (e) => {
     e.preventDefault();
     const raw = $("joinCode").value, inMsg = raw.match(/:\s*([0-9A-Fa-f][0-9A-Fa-f\s-]{7,})\s*\(/);
     const code = (inMsg ? inMsg[1] : raw).replace(/[\s-]/g, "").toUpperCase();
     if (code.length < 8) { $("joinErr").innerHTML = `<p class="err">Type the code from your dispatcher.</p>`; return; }
     try { const r = await D.rpc("driver_join", { p_code: code }); try { localStorage.setItem(JOINED, JSON.stringify({ company: r.company, email: D.email() })); } catch (er) {}
-      toast("Welcome to " + r.company + "."); await refresh(); }
+      const stay = S.adding && r.active === false; S.adding = false; S.newCode = false; if (!stay) forget(); await loadCompanies(); await refresh();
+      toast(stay ? `${r.company} is added. You can switch to them in Account.` : "Welcome to " + r.company + "."); }
     catch (err) { $("joinErr").innerHTML = `<div class="note note-err" role="alert">${esc(err.message)}</div>`; }
   };
 }

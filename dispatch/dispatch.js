@@ -3,7 +3,7 @@
    restaurant requests, money, settings and service areas.
    Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, phoneTxt, plural } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, view: "board",
@@ -53,7 +53,12 @@ async function loadSuggestions() {
   const ids = new Set(open.map((j) => j.id));
   if (S.seenJobs && [...ids].some((id) => !S.seenJobs.has(id))) { chime(); notifyJob("New delivery job on the board."); }
   S.seenJobs = ids;
+  // and when a driver writes
+  const talk = S.board.jobs.reduce((n, j) => n + (j.unread || 0), 0);
+  if (S.talk != null && talk > S.talk) { chime(); const j = S.board.jobs.find((x) => x.unread); notifyJob(`${(j && j.driver_name) || "A driver"} sent a message.`); }
+  S.talk = talk;
 }
+const talkBadge = (j) => j.unread ? ` <span class="badge red">${j.unread} new message${j.unread > 1 ? "s" : ""}</span>` : "";
 let audio = null;
 function armAudio() { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (e) {} }
 ["pointerdown", "touchend", "keydown"].forEach((ev) => document.addEventListener(ev, () => { armAudio(); askNotify(); }, { passive: true }));
@@ -90,7 +95,7 @@ async function refresh() { if (!D.signedIn()) return render(); if (S.companies =
 
 /* ---------- shell ---------- */
 function navItems() {
-  const alerts = S.board ? S.board.jobs.filter((j) => j.no_driver_alert || j.unseen_alert).length : 0;
+  const alerts = S.board ? S.board.jobs.filter((j) => j.no_driver_alert || j.unseen_alert || j.unread).length : 0;
   const req = S.links ? S.links.filter((l) => l.status === "requested").length : 0;
   const all = [["board", "Board", "list", alerts], ["drivers", "Drivers", "users", 0], ["restaurants", "Restaurants", "store", req]];
   if (owner()) all.push(["money", "Money", "money", 0], ["settings", "Settings", "gear", 0]);
@@ -304,7 +309,7 @@ function driverCard(d) {
       <span class="badge ${d.queue.length ? "" : "green"}">${d.queue.length ? d.queue.length + " job" + (d.queue.length > 1 ? "s" : "") : "Free"}</span></div>
     ${d.queue.length ? `<ol class="q">${d.queue.map((q, i) => { const j = jobs.find((x) => x.id === q.id) || {};
       return `<li data-job="${esc(q.id)}"><span class="pos">${q.pos || "–"}</span>
-        <button class="grow" data-detail type="button" style="text-align:left;min-height:44px"><b>${esc(q.order_code)}</b> · ${esc(STATUS[q.status] || q.status)}
+        <button class="grow" data-detail type="button" style="text-align:left;min-height:44px"><b>${esc(q.order_code)}</b> · ${esc(STATUS[q.status] || q.status)}${talkBadge(j)}
           ${q.seen ? "" : `<br><span class="badge ${j.unseen_alert ? "red" : "amber"}">Not seen yet</span>`}</button>
         ${d.queue.length > 1 ? `<button class="icon-btn" data-move="${i}" type="button" aria-label="Move ${esc(q.order_code)} up" ${i === 0 ? "disabled" : ""}>${icon("up")}</button>
           <button class="icon-btn" data-move="${i + 2}" type="button" aria-label="Move ${esc(q.order_code)} down" ${i === d.queue.length - 1 ? "disabled" : ""}>${icon("down")}</button>` : ""}</li>`; }).join("")}</ol>` : ""}</article>`;
@@ -377,6 +382,20 @@ async function chooseDriver(jobId) {
       : `<p class="empty">No drivers are online.</p>`}</div>`);
   document.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => { closeSheet(); run(() => D.rpc("dispatch_give", { p_job: jobId, p_driver: b.dataset.pick }), "Given to " + b.querySelector(".t").textContent + "."); });
 }
+/* Messages in an open job. Dispatch answers the driver; what the driver, restaurant and customer write to each other is read only. */
+function talkHtml(j, party) {
+  const ms = (j.messages || []).filter((m) => (m.party || "dispatch") === party);
+  return ms.map((m) => `<div class="msg ${m.sender === "dispatch" ? "me" : ""}"><b>${esc(m.name)}</b> <span class="hint">${esc(clock(m.at))}${m.sender === "dispatch" && m.read ? " · Seen" : ""}</span><br>${esc(m.body)}</div>`).join("") || `<p class="hint">No messages.</p>`;
+}
+const otherTalk = (j) => [["restaurant", "Driver and restaurant"], ["customer", "Driver and customer"]].filter(([p]) => (j.messages || []).some((m) => m.party === p))
+  .map(([p, l]) => `<h3 style="margin-top:18px">${l}</h3>${talkHtml(j, p)}`).join("");
+async function loadTalk(id) {
+  let j; try { j = await D.rpc("dispatch_job", { p_job: id }); } catch (e) { return; }
+  const box = $("talk"); if (!box || S.talkJob !== id) return;
+  const a = talkHtml(j, "dispatch"), b = otherTalk(j); [[box, a], [$("talkOther"), b]].forEach(([el, h]) => { if (el._h !== h) { el._h = h; el.innerHTML = h; } });
+  if ((j.messages || []).some((m) => m.sender === "driver" && (m.party || "dispatch") === "dispatch" && !m.read)) D.rpc("dispatch_chat_seen", { p_job: id }).catch(() => {});
+}
+setInterval(() => { if (S.talkJob && $("talk") && !document.hidden) loadTalk(S.talkJob); }, 5000);
 async function jobSheet(id) {
   let j; try { j = await D.rpc("dispatch_job", { p_job: id }); } catch (e) { return toast(e.message); }
   const canBack = ["offering", "assigned", "at_restaurant"].includes(j.status), open = !j.closed_at;
@@ -396,16 +415,18 @@ async function jobSheet(id) {
       ${j.proof.note ? `<p class="note">${esc(j.proof.note)}</p>` : ""}<div id="proofImg"></div>` : ""}
     <h3 style="margin-top:18px">Timeline</h3><ul class="timeline">${(j.events || []).map((e) => `<li><span>${esc(clock(e.at))}</span><span>${esc(ev[e.event] || e.event.replace(/_/g, " "))}</span></li>`).join("")}</ul>
     <h3 style="margin-top:18px">Messages with the driver</h3>
-    ${(j.messages || []).map((m) => `<div class="msg ${m.sender === "dispatch" ? "me" : ""}"><b>${esc(m.name)}</b> <span class="hint">${esc(clock(m.at))}</span><br>${esc(m.body)}</div>`).join("") || `<p class="hint">No messages.</p>`}
+    <div id="talk" aria-live="polite">${talkHtml(j, "dispatch")}</div>
     ${open && j.driver_id ? `<div class="field"><label for="msgIn">Message</label><textarea id="msgIn" maxlength="1000"></textarea></div>
       <button class="btn btn-s btn-block" id="msgBtn" type="button" style="margin-top:8px">Send to ${esc((j.driver_name || "driver").split(" ")[0])}</button>` : ""}
+    <div id="talkOther">${otherTalk(j)}</div>
     ${open ? `<div class="stack" style="margin-top:18px">
       ${j.status !== "picked_up" ? `<button class="btn btn-go" id="chBtn" type="button">${j.driver_id ? "Give to another driver" : "Choose a driver"}</button>` : ""}
       ${canBack ? `<button class="btn btn-s" id="backBtn" type="button">Take it back</button>` : ""}
       <button class="btn btn-s" id="timeBtn" type="button">Change pickup time</button>
       ${j.status !== "picked_up" ? `<button class="btn btn-danger" id="ccBtn" type="button">We cannot cover this one</button>` : ""}</div>` : ""}`);
   if (j.proof && j.proof.photo_url) D.photoUrl(j.proof.photo_url).then((u) => { const el = $("proofImg"); if (el && u) el.innerHTML = `<img class="proof-img" src="${esc(u)}" alt="Delivery photo">`; }).catch(() => {});
-  const mb = $("msgBtn"); if (mb) mb.onclick = async () => { const v = $("msgIn").value.trim(); if (!v) return $("msgIn").focus(); try { await D.rpc("job_message", { p_job: id, p_body: v }); toast("Sent."); jobSheet(id); } catch (e) { toast(e.message); } };
+  S.talkJob = id; if ((j.messages || []).some((m) => m.sender === "driver" && !m.read)) D.rpc("dispatch_chat_seen", { p_job: id }).then(() => { const x = S.board && S.board.jobs.find((y) => y.id === id); if (x) { S.talk = Math.max(0, (S.talk || 0) - (x.unread || 0)); x.unread = 0; } }).catch(() => {});
+  const mb = $("msgBtn"); if (mb) mb.onclick = async () => { const v = $("msgIn").value.trim(); if (!v) return $("msgIn").focus(); try { await D.rpc("job_message", { p_job: id, p_body: v }); toast("Sent."); $("msgIn").value = ""; loadTalk(id); } catch (e) { toast(e.message); } };
   const ch = $("chBtn"); if (ch) ch.onclick = () => chooseDriver(id);
   const bk = $("backBtn"); if (bk) bk.onclick = () => { closeSheet(); run(() => D.rpc("dispatch_take_back", { p_job: id }), "Taken back. It needs a driver again."); };
   const tb = $("timeBtn"); if (tb) tb.onclick = () => timeSheet(j);
