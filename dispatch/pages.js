@@ -122,13 +122,66 @@ Object.assign(ACT, {
 });
 
 /* ---------- restaurants ---------- */
+const priceOf = (x) => x.base_cents != null ? `${money(x.base_cents)} for ${kmTxt(x.base_km)}, then ${money(x.per_km_cents)} a km` : "Your normal price";
+const autoOf = (x) => x.autopilot == null ? "Normal" : x.autopilot ? "Always on" : "Always off";
+/* Logos are shown only from https links; one that won't load falls back to the first letter, and isn't asked for again. */
+const badLogo = new Set();
+const logo = (x, big) => { const u = x.logo_url, ok = /^https:\/\/[^\s"'<>]+$/i.test(u || "") && !badLogo.has(u); return `<span class="rl ${big ? "big" : ""}">${ok ? `<img src="${esc(u)}" alt="">` : esc((x.name || "?").trim()[0].toUpperCase())}</span>`; };
+document.addEventListener("error", (e) => { const i = e.target; if (i.matches && i.matches(".rl img")) { badLogo.add(i.getAttribute("src")); render(); } }, true);
+/* Opening hours, read in the restaurant's own time zone. A day is { open, close }, { always } or nothing (closed); a close time at or before the open time is after midnight. */
+const DAYK = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"], DAYN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const toMin = (v) => { const [h, m] = String(v).split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+const hourTxt = (v) => { const t = toMin(v) % 1440, h = Math.floor(t / 60), m = t % 60; return `${h % 12 || 12}${m ? ":" + String(m).padStart(2, "0") : ""} ${h < 12 ? "am" : "pm"}`; };
+const localNow = (x) => { try { return new Date(new Date().toLocaleString("en-US", { timeZone: x.timezone || "America/Halifax" })); } catch (e) { return new Date(); } };
+const dayPlus = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const usable = (h) => h && !h.closed && (h.always || (h.open && h.close)) ? h : null;
+const holiday = (x, d) => (Array.isArray(x.holidays) ? x.holidays : []).find((h) => h && h.date === ymd(d));
+const hoursOn = (x, d) => usable(holiday(x, d) || (x.hours || {})[DAYK[d.getDay()]]);
+const spanTxt = (h) => !h ? "Closed" : h.always ? "Open 24 hours" : `${hourTxt(h.open)} – ${hourTxt(h.close)}`;
+const hasHours = (x) => !!x.hours && Object.keys(x.hours).length > 0;
+function openNow(x) {
+  if (!hasHours(x)) return null; if (x.paused_until && new Date(x.paused_until) > new Date()) return { on: false, t: `Not taking orders until ${hm(x.paused_until)}` };
+  const d = localNow(x), n = d.getHours() * 60 + d.getMinutes(), late = (h) => h && !h.always && toMin(h.close) <= toMin(h.open), y = hoursOn(x, dayPlus(d, -1)), h = hoursOn(x, d);
+  if (h && h.always) return { on: true, t: "Open 24 hours" };
+  if (late(y) && n < toMin(y.close)) return { on: true, t: `Open until ${hourTxt(y.close)}` };
+  if (h && n >= toMin(h.open) && (late(h) || n < toMin(h.close))) return { on: true, t: `Open until ${hourTxt(h.close)}` };
+  if (h && n < toMin(h.open)) return { on: false, t: `Closed, opens at ${hourTxt(h.open)}` };
+  for (let i = 1; i < 8; i++) { const e = dayPlus(d, i), k = hoursOn(x, e); if (k) return { on: false, t: `Closed, opens ${i === 1 ? "tomorrow" : DAYN[e.getDay()]}${k.always ? "" : " at " + hourTxt(k.open)}` }; }
+  return { on: false, t: "Closed" };
+}
+function hoursHtml(x) {
+  if (!hasHours(x)) return `<p class="s t2">The restaurant's hours haven't come through yet.</p>`;
+  const d = localNow(x), week = [1, 2, 3, 4, 5, 6, 0], all = week.map((i) => usable(x.hours[DAYK[i]])), row = (a, b, now) => `<div class="ohr ${now ? "b" : ""}"><span>${a}</span><span class="${b === "Closed" && !now ? "t2" : ""}">${b}</span></div>`;
+  const off = (Array.isArray(x.holidays) ? x.holidays : []).filter((h) => h && h.date >= ymd(d) && h.date <= ymd(dayPlus(d, 30))).sort((p, q) => p.date < q.date ? -1 : 1);
+  return (all.every((h) => h && h.always) ? row("Every day", "Open 24 hours") : week.map((i, n) => row(DAYN[i], spanTxt(all[n]), i === d.getDay() && !holiday(x, d))).join(""))
+    + off.map((h) => { const [Y, M, A] = h.date.split("-").map(Number); return row(esc(new Date(Y, M - 1, A).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })), spanTxt(usable(h)), h.date === ymd(d)); }).join("");
+}
+const mapLink = (x) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(x.address ? `${x.name}, ${x.address}` : `${x.lat},${x.lng}`);
 P.rests = { where: "pane", load: () => loadLinks(), html() {
   const l = S.links; if (!l) return pg(hd("Restaurants"), `<p class="empty">Loading…</p>`); const o = owner(), of = (s) => l.filter((x) => s.includes(x.status)), rq = of(["requested"]), con = of(["connected"]), old = of(["declined", "revoked"]);
-  const price = (x) => (x.base_cents != null ? `${money(x.base_cents)} for ${kmTxt(x.base_km)}, then ${money(x.per_km_cents)} a km` : "Your normal price") + (x.autopilot == null ? "" : x.autopilot ? " · autopilot always on" : " · autopilot always off");
-  return pg(hd("Restaurants"), `${rq.map((x) => `<div class="box" style="margin:4px 0 8px"><p class="s b t2">Asking to connect</p><p style="margin-top:4px"><b style="font-size:17px">${esc(x.name)}</b><br><span class="s t2">${esc([x.address, x.area].filter(Boolean).join(" · "))}</span></p>${o ? `<div class="row" style="gap:8px;margin-top:12px"><button class="btn go" data-do="linkprice" data-id="${esc(x.id)}" type="button" style="min-height:50px">Set price and accept</button><button class="btn fit" data-do="decline" data-id="${esc(x.id)}" type="button" style="background:var(--bg)">Decline</button></div>` : `<p class="s t2" style="margin-top:8px">The owner can accept this.</p>`}</div>`).join("")}
-    ${con.length ? sec("Connected", con.length) : rq.length ? "" : `<p class="empty">No restaurants yet. Restaurants in your areas can ask to connect.</p>`}${con.map((x) => `<div class="who"><button class="g" ${o ? `data-do="linkprice" data-id="${esc(x.id)}"` : "disabled style=opacity:1"} type="button"><b>${esc(x.name)}</b><br><span class="s t2">${esc(price(x))}</span></button>${callBtn(x.phone, x.name, "ib f")}</div>`).join("")}
-    ${old.length ? sec("Not connected", old.length) + old.map((x) => `<div class="who"><span class="g"><b>${esc(x.name)}</b><br><span class="s t2">${x.status === "declined" ? "You declined" : "Disconnected"}</span></span></div>`).join("") : ""}`);
+  const row = (x, sub) => `<button class="who ${isOpen("rest", x.id) ? "sel" : ""}" data-do="rest" data-id="${esc(x.id)}" type="button">${logo(x)}<span class="g"><b class="ln">${esc(x.name)}</b>${sub}</span>${chev}</button>`;
+  const now = (x) => { const s = openNow(x); return `<span class="s ln ${s && s.on ? "gt b" : "t2"}">${esc(s ? s.t : x.address || priceOf(x))}</span>`; };
+  return pg(hd("Restaurants"), `${rq.map((x) => `<div class="box" style="margin:4px 0 8px"><p class="s b t2">Asking to connect</p><button class="row" data-do="rest" data-id="${esc(x.id)}" type="button" style="width:100%;margin-top:8px">${logo(x)}<span class="g"><b class="ln" style="font-size:17px">${esc(x.name)}</b><span class="s t2 ln">${esc([x.address, x.area].filter(Boolean).join(" · "))}</span></span>${chev}</button>${o ? `<div class="row" style="gap:8px;margin-top:12px"><button class="btn go" data-do="linkprice" data-id="${esc(x.id)}" type="button" style="min-height:50px">Set price and accept</button><button class="btn fit" data-do="decline" data-id="${esc(x.id)}" type="button" style="background:var(--bg)">Decline</button></div>` : `<p class="s t2" style="margin-top:8px">The owner can accept this.</p>`}</div>`).join("")}
+    ${con.length ? sec("Connected", con.length) : rq.length ? "" : `<p class="empty">No restaurants yet. Restaurants in your areas can ask to connect.</p>`}${con.map((x) => row(x, now(x))).join("")}
+    ${old.length ? sec("Not connected", old.length) + old.map((x) => row(x, `<span class="s t2">${x.status === "declined" ? "You declined" : "Disconnected"}</span>`)).join("") : ""}`);
 } };
+/* One restaurant: who they are, where, when they're open, and what you agreed. */
+P.rest = { where: "side", first: true, load: () => Promise.all([loadLinks(), owner() ? loadBalances() : null]), html(p) {
+  const x = (S.links || []).find((l) => l.id === p.id); if (!x) return pg(hd("Restaurant"), `<p class="empty">${S.links ? "This restaurant isn't in the list any more." : "Loading…"}</p>`);
+  const o = owner(), id = esc(x.id), con = x.status === "connected", ask = x.status === "requested", s = openNow(x), jobs = con && S.board ? S.board.jobs.filter((j) => j.restaurant === x.name && !j.closed_at) : [], bal = con && S.balances && S.balances.restaurants.find((r) => r.link_id === x.id), where = x.address || x.lat != null;
+  const btns = [callBtn(x.phone, x.name, "btn"), where ? `<a class="btn" href="${esc(mapLink(x))}" target="_blank" rel="noopener">${I("pin")}Directions</a>` : ""].filter(Boolean);
+  const kv = (k, v, act) => act ? `<button class="li" data-do="linkprice" data-id="${id}" type="button"><span class="g"><span class="s t2">${k}</span><br>${esc(v)}</span>${chev}</button>` : `<div class="li"><span class="g"><span class="s t2">${k}</span><br><span class="ow">${esc(v)}</span></span></div>`;
+  return pg(hd("Restaurant", con ? "" : `<span class="chip ${ask ? "" : "n"}">${ask ? "Asking to connect" : x.status === "declined" ? "Declined" : "Disconnected"}</span>`), `<div class="row" style="gap:14px;margin:2px 0 14px">${logo(x, 1)}<span class="g"><b class="ow" style="font-size:21px;line-height:1.2;display:block">${esc(x.name)}</b>${s ? `<span class="b ${s.on ? "gt" : "rt"}" style="display:block;margin-top:3px">${esc(s.t)}</span>` : ""}</span></div>
+    ${btns.length ? `<div class="${btns.length > 1 ? "grid2" : ""}">${btns.join("")}</div>` : ""}
+    ${jobs.length ? `<h2>Orders now · ${jobs.length}</h2>${jobs.map((j) => jobRow(j, j.driver_id ? short(j.driver_id, j.driver_name) + " · " + stepTxt(j) : "Needs a driver")).join("")}` : ""}
+    <h2>Details</h2>${kv("Address", x.address || "Not given")}${kv("Phone", x.phone ? phoneTxt(x.phone) : "Not given")}
+    <h2>Opening hours</h2>${hoursHtml(x)}
+    ${con ? `<h2>With you</h2>${kv("They pay you", priceOf(x), o)}${kv("Autopilot", autoOf(x), o)}${x.connected_at ? kv("Connected since", new Date(x.connected_at).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" })) : ""}` : ""}
+    ${bal && bal.owed_cents > 0 ? `<h2>Money</h2>${owe("They owe you", plural(bal.jobs_this_week, "delivery", "deliveries") + " this week", bal.owed_cents, `data-kind="r" data-id="${id}"`)}` : ""}`,
+    ask && o ? `<div class="row" style="gap:8px"><button class="btn go" data-do="linkprice" data-id="${id}" type="button">Set price and accept</button><button class="btn fit" data-do="decline" data-id="${id}" type="button" style="min-height:56px">Decline</button></div>` : "");
+} };
+ACT.rest = (el) => open("rest", { id: el.dataset.id });
 /* Price boxes, used at sign-up, in Prices, and for one restaurant. */
 const priceBoxes = (c) => `<div class="grid2"><label class="fl"><span>Base price ($)</span><input class="in" id="pB" inputmode="decimal" value="${esc(c.b)}"></label><label class="fl"><span>Covers (km)</span><input class="in" id="pK" inputmode="decimal" value="${esc(c.k)}"></label></div><label class="fl"><span>Each extra km ($)</span><input class="in" id="pP" inputmode="decimal" value="${esc(c.p)}"></label>`;
 const cutBoxes = (kind, v) => `<h2>What you keep</h2><div class="seg"><button class="${kind === "fixed" ? "on" : ""}" data-cut="fixed" type="button">Fixed amount</button><button class="${kind === "percent" ? "on" : ""}" data-cut="percent" type="button">Percent</button></div><label class="fl"><span id="cutLb"></span><input class="in" id="pC" inputmode="decimal" value="${esc(v)}"></label>`;
