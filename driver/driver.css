@@ -35,6 +35,9 @@ h2.first { margin: 4px 0 8px; }
 .panel.up { bottom: calc(57px + var(--safe-b)); padding-bottom: 12px; }
 .panel.up .main { margin: 12px 0 8px; }
 .fab { position: absolute; right: 12px; bottom: calc(100% + 12px); display: grid; gap: 10px; }
+.fab > * { justify-self: end; }
+.navgo { display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 20px 0 16px; border-radius: 25px; background: var(--text); color: var(--bg); box-shadow: var(--shadow); font-size: 16px; font-weight: 650; text-decoration: none; }
+.last-trip { margin: 2px 0 8px; padding: 8px 12px; border-radius: 10px; background: var(--card); font-size: 14px; }
 .credit { position: absolute; left: 8px; bottom: calc(100% + 4px); padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--text-2); font-size: 10px; }
 .handle { position: relative; display: block; width: 100%; height: 20px; margin: -14px 0 0; }
 .handle::before { content: ""; position: absolute; left: 50%; top: 8px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--card-3); }

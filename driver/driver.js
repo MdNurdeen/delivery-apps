@@ -2,7 +2,7 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.7.5";
+const VERSION = "0.7.6";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, colourOf, coBadge } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -46,7 +46,7 @@ async function refresh() {
   await sendSaved();
   await loadMe();
   if (!S.me || !S.companies.length) await loadCompanies();
-  if (S.me) { await loadJobs(); noticeMessages(); if (!S.money || S.tab === "money" || S.done) await loadMoney(); noticeNew(); }
+  if (S.me) { await loadJobs(); await lastTrip(); noticeMessages(); if (!S.money || S.tab === "money" || S.done) await loadMoney(); noticeNew(); }
   if (S.me && S.me.online) startTracking(); else stopTracking();
   if (S.me) pushOn();
   /* The finish page holds a photo and a half-typed note: leave it alone unless the job is gone. */
@@ -61,6 +61,40 @@ async function refresh() {
     if (j && PARTIES.map((k) => unread(j, k)).join() !== S.contactSig) contactSheet(j);
   }
 }
+
+/* ---------- "No new orders" during a trip ----------
+   The server only knows online and offline, and going offline would stop the location dispatch and the customer
+   follow. So the driver stays online until the last job is done: offers are passed on at once, then the app goes
+   offline by itself. A job the dispatcher assigns by hand still arrives. */
+const STOPKEY = "delivery-driver-last-trip";
+const stopNew = () => { try { return localStorage.getItem(STOPKEY) === "1"; } catch (e) { return !!S.stopNew; } };
+const setStop = (on) => { S.stopNew = on; try { on ? localStorage.setItem(STOPKEY, "1") : localStorage.removeItem(STOPKEY); } catch (e) {} };
+let ending = false;
+async function lastTrip() {
+  if (!stopNew() || ending) return;
+  if (!S.me.online) return setStop(false);
+  if (S.loadError || !S.jobs) return;
+  ending = true;
+  try {
+    const left = [];
+    for (const o of S.jobs.offers || []) { try { await D.rpc("driver_offer_reply", { p_offer: o.id, p_accept: false }); } catch (e) { left.push(o); } }
+    S.jobs.offers = left;
+    if (!(S.jobs.queue || []).length && !left.length && stopNew()) {
+      await D.rpc("driver_set_online", { p_online: false }); setStop(false); S.me.online = false; toast("Last trip done. You are offline."); }
+  } catch (e) { /* the next refresh tries again */ } finally { ending = false; }
+}
+function menuSheet() {
+  const off = stopNew();
+  sheet(`<h2>Menu</h2><ul class="list">
+      <li><button class="li" data-menu="money" type="button">${icon("money")}<b class="grow">Earnings</b></button></li>
+      <li><button class="li" data-menu="account" type="button">${icon("user")}<b class="grow">Account</b></button></li></ul>
+    <p class="hint gap-top">${off ? "This is your last trip. You go offline by yourself when it is done." : "Finish this trip, then go offline. New offers are passed to other drivers."}</p>
+    <button class="btn ${off ? "btn-go" : "btn-s"} btn-big btn-block gap-top" id="stopBtn" type="button">${off ? "Take new orders again" : "Stop new orders"}</button>`, render);
+  document.querySelectorAll("[data-menu]").forEach((b) => b.onclick = async () => { closeSheet(); go(b.dataset.menu); if (S.tab === "money") { await loadMoney(); render(); } });
+  $("stopBtn").onclick = () => { setStop(!off); closeSheet(); toast(off ? "You can get new orders again." : "No new orders after this trip."); refresh(); };
+}
+const menuBtn = (cls) => `<button class="${cls || "circ"}" data-act="menu" type="button" aria-label="Menu">${icon("menu")}</button>`;
+const stopLine = () => stopNew() ? `<p class="last-trip"><b>Last trip.</b> You go offline after this.</p>` : "";
 
 /* ---------- deliveries saved on the phone when there is no signal ----------
    Kept in the phone's own database (photos are too big for localStorage) and sent again on every
@@ -111,7 +145,8 @@ async function sendSaved(force) {
 }
 
 /* ---------- new-job alerts: sound, vibration, banner, phone notification ---------- */
-let known = null, actx = null, ringTimer = null;
+let known = null, actx = null, ringTimer = null, ringOut = null;
+const RING_EVERY = 2500;   // one ring lasts 1.6 s, so this is a steady ring with a short breath between
 function armSound() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) {}
 }
@@ -129,21 +164,29 @@ function ringOnce() {
   try { if (navigator.vibrate) navigator.vibrate([350, 150, 350, 150, 350]); } catch (e) {}
   if (!actx) return;
   try {
-    if (actx.state === "suspended") actx.resume();
-    const t = actx.currentTime;
+    if (actx.state !== "running") actx.resume();   // iPhone says "interrupted" after a call, not "suspended"
+    const t = actx.currentTime, out = ringOut = actx.createGain(); out.connect(actx.destination);
     [[988, 0], [1319, 0.18], [1760, 0.36], [988, 0.9], [1319, 1.08], [1760, 1.26]].forEach(([f, at]) => {
       const o = actx.createOscillator(), g = actx.createGain();
       o.type = "triangle"; o.frequency.value = f;
       g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(0.5, t + at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.3);
-      o.connect(g).connect(actx.destination); o.start(t + at); o.stop(t + at + 0.32);
+      o.connect(g).connect(out); o.start(t + at); o.stop(t + at + 0.32);
     });
   } catch (e) {}
 }
-function stopRing() { clearInterval(ringTimer); ringTimer = null; }
+function stopRing() {
+  if (!ringTimer) return;   // nothing ringing: leaves the "hear the sound" test alone
+  clearInterval(ringTimer); ringTimer = null;
+  try { if (ringOut) ringOut.disconnect(); if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
+}
+/* Something still waits for this driver's answer. An offer whose time ran out no longer does. */
+const needsAnswer = () => queue().some((j) => !j.seen && (j.status === "assigned" || j.status === "offering")) ||
+  ((S.jobs && S.jobs.offers) || []).some((o) => !o.expires_at || new Date(o.expires_at).getTime() > Date.now());
+/* Silence the moment the driver answers, before the server replies. If the answer fails, the next refresh rings again. */
+document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-offer-yes],[data-offer-no],[data-gotit]")) stopRing(); }, true);
 function noticeNew() {
   const q = queue(), offers = (S.jobs && S.jobs.offers) || [];
   const now = new Set([...q.map((j) => "j" + j.id), ...offers.map((o) => "o" + o.id)]);
-  const unseen = q.some((j) => !j.seen && (j.status === "assigned" || j.status === "offering")) || offers.length > 0;
   if (known && S.me && S.me.online) {
     const fresh = [...now].filter((k) => !known.has(k));
     if (fresh.length) {
@@ -157,8 +200,8 @@ function noticeNew() {
       }
     }
   }
-  /* Keep ringing every 20 s until the driver taps Got it or answers the offer. */
-  if (S.me && S.me.online && unseen) { if (!ringTimer) ringTimer = setInterval(() => { if (!document.hidden) ringOnce(); }, 20000); }
+  /* Keep ringing until the driver taps Got it, answers the offer, or its time runs out. */
+  if (S.me && S.me.online && needsAnswer()) { if (!ringTimer) ringTimer = setInterval(() => { if (!needsAnswer()) stopRing(); else if (!document.hidden) ringOnce(); }, RING_EVERY); }
   else stopRing();
   known = now;
 }
@@ -242,8 +285,19 @@ const queue = () => ((S.jobs && S.jobs.queue) || []).filter((j) => !saved.some((
 const AT_DOOR = "delivery-driver-at-door";
 const atDoor = (id) => { try { return localStorage.getItem(AT_DOOR) === id; } catch (e) { return S.door === id; } };
 const setDoor = (id) => { S.door = id; try { id ? localStorage.setItem(AT_DOOR, id) : localStorage.removeItem(AT_DOOR); } catch (e) {} };
-const nav = (lat, lng, addr) => lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(lat + "," + lng)}`
-  : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addr || "")}`;
+const navTo = (lat, lng, addr) => encodeURIComponent(lat != null ? lat + "," + lng : !addr || /nova scotia|\bNS\b/i.test(addr) ? addr || "" : addr + ", Nova Scotia");
+const nav = (lat, lng, addr) => `https://www.google.com/maps/dir/?api=1&destination=${navTo(lat, lng, addr)}&travelmode=driving`;
+/* iPhone: the web link can leave the Google Maps app stuck on "Loading…", so ask the app for driving directions directly.
+   If the app does not open (not installed), the next tap uses the web link. */
+const isIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let webMaps = false;
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("[data-gmap]"); if (!a || !isIphone || webMaps) return;
+  e.preventDefault();
+  const t = setTimeout(() => { if (!document.hidden) { webMaps = true; toast("Google Maps did not open. Tap Navigate again."); } }, 4000);
+  document.addEventListener("visibilitychange", () => { clearTimeout(t); webMaps = false; }, { once: true });
+  location.href = `comgooglemaps://?daddr=${a.dataset.gmap}&directionsmode=driving`;
+});
 Object.assign(window.DUI.ICONS || {}, {
   bag: '<path d="M5 8h14l1 12.5H4zM9 10.5V7a3 3 0 0 1 6 0v3.5"/>', locate: '<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5a8 8 0 0 1 16 0"/>', out: '<path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4"/>', nav: '<path d="M12 3 19 20l-7-4-7 4z"/>',
@@ -329,8 +383,8 @@ function driveView(j, q, offers) {
   const toCustomer = j.status === "picked_up", p = j.pickup || {}, d = j.dropoff || {}, to = toCustomer ? d : p;
   const tag = toCustomer ? (d.handoff_mode === "door" ? "Leave at door" : "Hand over") : readyShort(j);
   return `<div class="turn-bar" id="turnBar" role="status" aria-live="polite" hidden></div>${popCard(q, offers)}
-    <section class="panel drive" data-job="${esc(j.id)}">${dispBtn()}${locFab(`<a class="circ" href="${esc(nav(to.lat, to.lng, to.address))}" target="_blank" rel="noopener" aria-label="Open in Google Maps">${icon("map")}</a>`)}
-      <button class="handle" data-act="details" type="button" aria-label="Job details"></button>${errLine()}${savedLine()}
+    <section class="panel drive" data-job="${esc(j.id)}">${dispBtn()}<div class="fab">${menuBtn()}<button class="circ" id="locBtn" type="button" aria-label="Show where I am">${icon("locate")}</button><a class="navgo" data-gmap="${esc(navTo(to.lat, to.lng, to.address))}" href="${esc(nav(to.lat, to.lng, to.address))}" target="_blank" rel="noopener">${icon("nav")}Navigate</a></div>
+      <button class="handle" data-act="details" type="button" aria-label="Job details"></button>${errLine()}${savedLine()}${stopLine()}
       <p class="eta" id="etaTxt">${to.lat == null ? "No map point for this address" : "Finding the way…"}</p>
       <button class="row place-row" data-act="details" type="button">${mk(toCustomer ? "drop" : "shop")}<span class="grow"><b>${toCustomer ? addr(d) : esc(p.name)}</b><span class="hint ell">${toCustomer ? esc(custName(j)) : esc(p.address || "")}</span></span>${tag ? `<span class="chip">${esc(tag)}</span>` : ""}</button>
       <div class="act-row">${contactBtn(j)}<button class="btn btn-go main" data-act="${toCustomer ? "atdoor" : "arrived"}" type="button">I'm here</button></div></section>`;
@@ -338,8 +392,8 @@ function driveView(j, q, offers) {
 function restaurantView(j, q, offers) {
   const p = j.pickup || {}, d = j.dropoff || {}, ready = isReady(j), m = j.ready_at ? minsFrom(j.ready_at) : 0;
   const code = String(j.order_code || ""), tail = /\d{3}$/.test(code) ? code.slice(-3) : "";
-  return `<header class="hd"><h1 class="grow">At the restaurant</h1>${p.phone ? `<a class="icon-btn" href="tel:${esc(tel(p.phone))}" aria-label="Call the restaurant">${icon("phone")}</a>` : ""}</header>
-    <main class="page with-foot" data-job="${esc(j.id)}">${popCard(q, offers)}${errLine()}${savedLine()}<div class="row place-row">${mk("shop")}<span class="grow"><b>${esc(p.name)}</b><span class="hint">${esc(p.address || "")}</span></span></div>
+  return `<header class="hd" data-job="${esc(j.id)}"><h1 class="grow">At the restaurant</h1>${p.phone ? `<a class="icon-btn" href="tel:${esc(tel(p.phone))}" aria-label="Call the restaurant">${icon("phone")}</a>` : ""}${menuBtn("icon-btn")}</header>
+    <main class="page with-foot" data-job="${esc(j.id)}">${popCard(q, offers)}${errLine()}${savedLine()}${stopLine()}<div class="row place-row">${mk("shop")}<span class="grow"><b>${esc(p.name)}</b><span class="hint">${esc(p.address || "")}</span></span></div>
       <div class="code"><span class="hint">Picking up order</span><b>${tail ? esc(code.slice(0, -3)) + `<u>${esc(tail)}</u>` : esc(code)}</b><span class="hint">${tail ? "Show this, or say the last 3 digits" : "Show this at the counter"}</span></div>
       <div class="grid2">${j.bag_count ? `<div class="box row">${icon("bag")}<span><b>${esc(bags(j))}</b><br><span class="hint">Count them</span></span></div>` : ""}
         ${j.ready_at ? `<div class="box row ${ready ? "good" : ""}">${icon(ready ? "tick" : "clock")}<span><b>${ready ? (m > 0 ? "Almost ready" : "Should be ready") : m + " min"}</b><br><span class="hint">${m > 0 ? "Ready at" : "Since"} ${esc(hm(j.ready_at))}</span></span></div>` : ""}</div>
@@ -350,7 +404,7 @@ function restaurantView(j, q, offers) {
 }
 function customerView(j, q, offers) {
   const d = j.dropoff || {}, door = d.handoff_mode === "door", who = esc(custName(j));
-  return `${popCard(q, offers)}<section class="panel tall" data-job="${esc(j.id)}">${errLine()}<h1 class="addr">${esc(d.address || "Address not given")}</h1>
+  return `${popCard(q, offers)}<section class="panel tall" data-job="${esc(j.id)}"><div class="fab">${menuBtn()}</div>${errLine()}${stopLine()}<h1 class="addr">${esc(d.address || "Address not given")}</h1>
     <div class="chips">${d.unit ? `<span class="chip"><b>Unit ${esc(d.unit)}</b></span>` : ""}<span class="chip">${who}</span>${j.bag_count ? `<span class="chip">${esc(bags(j))}</span>` : ""}<span class="chip">${esc(j.order_code)}</span></div>
     ${d.notes ? `<div class="box warn"><b>${esc(d.notes)}</b><br><span class="small">Note from ${who}</span></div>` : ""}
     <p class="ask"><b>${door ? `${who} asked you to leave it at the door` : `Hand it to ${who}`}</b><br><span class="hint">${door ? "Take a photo so everyone knows it arrived." : "A photo is optional."}</span></p>
@@ -487,7 +541,7 @@ async function switchTo(id) {
 }
 /* Everything on screen belongs to one company: clear it when the company or the person changes. */
 function forget() {
-  stopTracking(); stopRing(); Object.assign(S, { me: null, jobs: null, money: null, trips: null, trip: null, photo: null, chat: null, done: null, savedPage: false, paused: null, wait: null, notDriver: false, companies: [], tab: "jobs", page: "" }); known = null; lastHtml = "";
+  stopTracking(); stopRing(); setStop(false); Object.assign(S, { me: null, jobs: null, money: null, trips: null, trip: null, photo: null, chat: null, done: null, savedPage: false, paused: null, wait: null, notDriver: false, companies: [], tab: "jobs", page: "" }); known = null; lastHtml = "";
 }
 const JOINED = "delivery-driver-joined";
 function joinedPending() {
@@ -885,6 +939,7 @@ function bind() {
     if (a === "notyet") { setDoor(null); return render(); }
     if (a === "door" || a === "handed") { S.flow = { job: j, kind: a, note: "" }; render(); return scrollTo(0, 0); }
     if (a === "contact") return contactSheet(j);
+    if (a === "menu") return menuSheet();
     if (a === "details") return detailsSheet(j);
   });
   /* finish page */
