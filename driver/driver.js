@@ -2,7 +2,7 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.7.5";
+const VERSION = "0.7.6";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, colourOf, coBadge } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -111,7 +111,8 @@ async function sendSaved(force) {
 }
 
 /* ---------- new-job alerts: sound, vibration, banner, phone notification ---------- */
-let known = null, actx = null, ringTimer = null;
+let known = null, actx = null, ringTimer = null, ringOut = null;
+const RING_EVERY = 2500;   // one ring lasts 1.6 s, so this is a steady ring with a short breath between
 function armSound() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) {}
 }
@@ -129,21 +130,29 @@ function ringOnce() {
   try { if (navigator.vibrate) navigator.vibrate([350, 150, 350, 150, 350]); } catch (e) {}
   if (!actx) return;
   try {
-    if (actx.state === "suspended") actx.resume();
-    const t = actx.currentTime;
+    if (actx.state !== "running") actx.resume();   // iPhone says "interrupted" after a call, not "suspended"
+    const t = actx.currentTime, out = ringOut = actx.createGain(); out.connect(actx.destination);
     [[988, 0], [1319, 0.18], [1760, 0.36], [988, 0.9], [1319, 1.08], [1760, 1.26]].forEach(([f, at]) => {
       const o = actx.createOscillator(), g = actx.createGain();
       o.type = "triangle"; o.frequency.value = f;
       g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(0.5, t + at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.3);
-      o.connect(g).connect(actx.destination); o.start(t + at); o.stop(t + at + 0.32);
+      o.connect(g).connect(out); o.start(t + at); o.stop(t + at + 0.32);
     });
   } catch (e) {}
 }
-function stopRing() { clearInterval(ringTimer); ringTimer = null; }
+function stopRing() {
+  if (!ringTimer) return;   // nothing ringing: leaves the "hear the sound" test alone
+  clearInterval(ringTimer); ringTimer = null;
+  try { if (ringOut) ringOut.disconnect(); if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
+}
+/* Something still waits for this driver's answer. An offer whose time ran out no longer does. */
+const needsAnswer = () => queue().some((j) => !j.seen && (j.status === "assigned" || j.status === "offering")) ||
+  ((S.jobs && S.jobs.offers) || []).some((o) => !o.expires_at || new Date(o.expires_at).getTime() > Date.now());
+/* Silence the moment the driver answers, before the server replies. If the answer fails, the next refresh rings again. */
+document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-offer-yes],[data-offer-no],[data-gotit]")) stopRing(); }, true);
 function noticeNew() {
   const q = queue(), offers = (S.jobs && S.jobs.offers) || [];
   const now = new Set([...q.map((j) => "j" + j.id), ...offers.map((o) => "o" + o.id)]);
-  const unseen = q.some((j) => !j.seen && (j.status === "assigned" || j.status === "offering")) || offers.length > 0;
   if (known && S.me && S.me.online) {
     const fresh = [...now].filter((k) => !known.has(k));
     if (fresh.length) {
@@ -157,8 +166,8 @@ function noticeNew() {
       }
     }
   }
-  /* Keep ringing every 20 s until the driver taps Got it or answers the offer. */
-  if (S.me && S.me.online && unseen) { if (!ringTimer) ringTimer = setInterval(() => { if (!document.hidden) ringOnce(); }, 20000); }
+  /* Keep ringing until the driver taps Got it, answers the offer, or its time runs out. */
+  if (S.me && S.me.online && needsAnswer()) { if (!ringTimer) ringTimer = setInterval(() => { if (!needsAnswer()) stopRing(); else if (!document.hidden) ringOnce(); }, RING_EVERY); }
   else stopRing();
   known = now;
 }
@@ -242,8 +251,19 @@ const queue = () => ((S.jobs && S.jobs.queue) || []).filter((j) => !saved.some((
 const AT_DOOR = "delivery-driver-at-door";
 const atDoor = (id) => { try { return localStorage.getItem(AT_DOOR) === id; } catch (e) { return S.door === id; } };
 const setDoor = (id) => { S.door = id; try { id ? localStorage.setItem(AT_DOOR, id) : localStorage.removeItem(AT_DOOR); } catch (e) {} };
-const nav = (lat, lng, addr) => lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(lat + "," + lng)}`
-  : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addr || "")}`;
+const navTo = (lat, lng, addr) => encodeURIComponent(lat != null ? lat + "," + lng : !addr || /nova scotia|\bNS\b/i.test(addr) ? addr || "" : addr + ", Nova Scotia");
+const nav = (lat, lng, addr) => `https://www.google.com/maps/dir/?api=1&destination=${navTo(lat, lng, addr)}&travelmode=driving`;
+/* iPhone: the web link can leave the Google Maps app stuck on "Loading…", so ask the app for driving directions directly.
+   If the app does not open (not installed), the next tap uses the web link. */
+const isIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let webMaps = false;
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("[data-gmap]"); if (!a || !isIphone || webMaps) return;
+  e.preventDefault();
+  const t = setTimeout(() => { if (!document.hidden) { webMaps = true; toast("Google Maps did not open. Tap the map button again."); } }, 4000);
+  document.addEventListener("visibilitychange", () => { clearTimeout(t); webMaps = false; }, { once: true });
+  location.href = `comgooglemaps://?daddr=${a.dataset.gmap}&directionsmode=driving`;
+});
 Object.assign(window.DUI.ICONS || {}, {
   bag: '<path d="M5 8h14l1 12.5H4zM9 10.5V7a3 3 0 0 1 6 0v3.5"/>', locate: '<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5a8 8 0 0 1 16 0"/>', out: '<path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4"/>', nav: '<path d="M12 3 19 20l-7-4-7 4z"/>',
@@ -329,7 +349,7 @@ function driveView(j, q, offers) {
   const toCustomer = j.status === "picked_up", p = j.pickup || {}, d = j.dropoff || {}, to = toCustomer ? d : p;
   const tag = toCustomer ? (d.handoff_mode === "door" ? "Leave at door" : "Hand over") : readyShort(j);
   return `<div class="turn-bar" id="turnBar" role="status" aria-live="polite" hidden></div>${popCard(q, offers)}
-    <section class="panel drive" data-job="${esc(j.id)}">${dispBtn()}${locFab(`<a class="circ" href="${esc(nav(to.lat, to.lng, to.address))}" target="_blank" rel="noopener" aria-label="Open in Google Maps">${icon("map")}</a>`)}
+    <section class="panel drive" data-job="${esc(j.id)}">${dispBtn()}${locFab(`<a class="circ" data-gmap="${esc(navTo(to.lat, to.lng, to.address))}" href="${esc(nav(to.lat, to.lng, to.address))}" target="_blank" rel="noopener" aria-label="Open in Google Maps">${icon("map")}</a>`)}
       <button class="handle" data-act="details" type="button" aria-label="Job details"></button>${errLine()}${savedLine()}
       <p class="eta" id="etaTxt">${to.lat == null ? "No map point for this address" : "Finding the way…"}</p>
       <button class="row place-row" data-act="details" type="button">${mk(toCustomer ? "drop" : "shop")}<span class="grow"><b>${toCustomer ? addr(d) : esc(p.name)}</b><span class="hint ell">${toCustomer ? esc(custName(j)) : esc(p.address || "")}</span></span>${tag ? `<span class="chip">${esc(tag)}</span>` : ""}</button>
