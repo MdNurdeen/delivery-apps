@@ -2,7 +2,7 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.7.3";
+const VERSION = "0.7.5";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, colourOf, coBadge } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -305,7 +305,7 @@ function newJobView(j, offer) {
   const p = offer ? { name: j.pickup_name, address: j.pickup_address } : j.pickup || {}, d = j.dropoff || {};
   const to = offer ? [j.dropoff_street, j.dropoff_area].filter(Boolean).join(", ") || "Nearby" : addr(d);
   return `<section class="panel tall">${errLine()}<div class="row"><b class="grow t17">${offer ? "New offer" : "New job"}</b><span class="hint">${j.order_code ? "Order " + esc(j.order_code) : ""}</span></div>
-    ${payLine(j)}<p class="hint">${j.distance_km ? km(j.distance_km) + " from the restaurant to the customer" : "Distance not known yet"}</p>
+    ${payLine(j)}<p class="hint" id="tripTxt">${tripText(j)}</p>
     <ol class="stops">${stop("shop", esc(p.name), esc(p.address || ""), esc(readyShort(j)))}
       ${stop("drop", to, offer ? "Full address after you take it" : d.handoff_mode === "door" ? "Leave at door" : "Hand to the customer")}</ol>
     ${offer ? `<div class="row timer-row"><span class="prog"><i data-bar="${esc(j.expires_at)}" data-id="${esc(j.id)}"></i></span><b data-expires="${esc(j.expires_at)}"></b></div>
@@ -517,7 +517,7 @@ function joinView() {
 let dmap = null, dmapEl = null, mapReady = false, meMk = null, jobMks = [], pinKey = "", proofMap = null;
 const CAM = { key: "", follow: true };   // follow = the map moves with the driver; dragging it pauses that
 const dark = matchMedia("(prefers-color-scheme: dark)").matches;
-const TO_SHOP = dark ? "#eef1f6" : "#0d121b";   // navy would vanish on the night map
+const TO_SHOP = dark ? "#eef1f6" : "#000000";   // black would vanish on the night map
 const toCust = () => colourOf(S.me && S.me.color)[dark ? 3 : 0];   // the way to the customer is in the company's colour
 const mapStyle = () => `https://tiles.openfreemap.org/styles/${dark ? "dark" : "positron"}`;
 /* Quieter map: no business dots, and roads that can be seen at night. */
@@ -559,7 +559,52 @@ function pinEl(cls, html, label) { const e = document.createElement("div"); e.cl
 
 /* ---------- turn-by-turn: road route + next turn (OSRM) ---------- */
 const newRoute = () => ({ key: "", coords: null, steps: [], ci: [], last: 0, at: 0, busy: false, fail: 0 });
-const RT = newRoute(), R2 = newRoute();   // RT: the leg being driven. R2: restaurant to customer, shown with a new job.
+const RT = newRoute(), R2 = newRoute();   // RT: the leg being driven. R2: restaurant to customer, shown with an offer or a new job.
+/* Offers carry no map points, and a typed address can arrive without one. Look the address up here (Photon, OpenStreetMap data).
+   Each place: { at: [lng, lat], exact }. exact means the house number matched; an offer's drop-off is only ever its street. */
+const PLACES = {}; let areasP = null;
+const fsaOf = (t) => ((String(t || "").toUpperCase().match(/\b([ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z])(?:\s?\d[ABCEGHJ-NPRSTV-Z]\d)?\b/) || [])[1]) || "";
+const getJson = async (u) => { const c = new AbortController(), t = setTimeout(() => c.abort(), 8000);
+  try { const r = await fetch(u, { signal: c.signal }); if (!r.ok) throw new Error("" + r.status); return await r.json(); } finally { clearTimeout(t); } };
+const areaMid = async (fsa) => { if (!fsa) return null;
+  areasP = areasP || getJson("../shared/ns-fsa.geojson").catch(() => { areasP = null; return null; });
+  const g = await areasP, f = g && g.features.find((x) => x.properties.fsa === fsa); return f ? [f.properties.lng, f.properties.lat] : null; };
+const plain = (t) => String(t || "").toLowerCase().replace(/\bstreet\b/g, "st").replace(/\broad\b/g, "rd").replace(/\bavenue\b/g, "ave").replace(/\bdrive\b/g, "dr").replace(/[^a-z0-9]/g, "");
+function placeOf(text) {
+  text = String(text || "").trim(); if (!text) return null;
+  const p = PLACES[text] = PLACES[text] || { at: null, exact: false, busy: false, tries: 0, next: 0 };
+  if (!p.at && !p.busy && p.tries < 3 && Date.now() >= p.next) { p.busy = true; p.tries++;
+    findPlace(text).then((x) => { if (x) Object.assign(p, x); }).catch(() => {}).finally(() => { p.busy = false; p.next = Date.now() + 4000; drawMap(); }); }
+  return p.at ? p : null;
+}
+async function findPlace(text) {
+  const fsa = fsaOf(text), mid = await areaMid(fsa), near = mid || [-63.6, 44.65];
+  const parts = text.split(",").map((x) => x.trim()).filter(Boolean), first = parts[0] || "", num = (first.match(/^(\d+)[a-z]?\s+/i) || [])[1] || "";
+  const street = plain(first.replace(/^\d+[a-z]?\s+/i, "")), q = parts.filter((x) => !fsaOf(x)).join(", ") + (/nova scotia|\bNS\b/i.test(text) ? "" : ", Nova Scotia");
+  if (fsaOf(first)) return mid && { at: mid, exact: false };   // only a postal area is known
+  const d = await getJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10&lang=en&lat=${near[1]}&lon=${near[0]}&bbox=-66.5,43.3,-59.6,47.1`);
+  const hits = ((d && d.features) || []).map((f) => { const p = f.properties || {}, at = f.geometry.coordinates;
+    return { at, house: !!num && p.housenumber === num, same: plain(p.street || p.name) === street, away: metres(near, at) }; })
+    .filter((h) => h.same && (!mid || h.away < 12000)).sort((a, b) => b.house - a.house || a.away - b.away);   // the same street name exists in many towns
+  if (hits[0]) return { at: hits[0].at, exact: hits[0].house };
+  return mid && { at: mid, exact: false };
+}
+const offerDrop = (o) => [o.dropoff_street, o.dropoff_area].filter(Boolean).join(", ");
+/* The two ends of a trip: the server's points first, then looked up. A rough point is fine for the
+   overview (rough = true), but turn-by-turn needs an exact address, so nobody is sent to the middle of a street. */
+function endsOf(j, offer, rough) {
+  const p = offer ? { lat: j.pickup_lat, lng: j.pickup_lng, address: j.pickup_address } : j.pickup || {}, d = offer ? { lat: j.dropoff_lat, lng: j.dropoff_lng, address: offerDrop(j) } : j.dropoff || {};
+  const end = (x) => { if (x.lat != null && x.lng != null) return { at: [Number(x.lng), Number(x.lat)], exact: true };
+    const f = placeOf(x.address); return f && (rough || f.exact) ? f : null; };
+  return { shop: end(p), drop: end(d) };
+}
+function tripText(j) {
+  const tail = " from the restaurant to the customer";
+  if (j.distance_km) return km(j.distance_km) + tail;
+  if (R2.key === j.id && R2.coords) return (R2.rough ? "About " : "") + km(R2.total / 1000) + tail;
+  const stuck = [j.pickup_address || (j.pickup || {}).address, j.dropoff ? j.dropoff.address : offerDrop(j)].some((t) => { const p = PLACES[String(t || "").trim()]; return !t || p && !p.at && !p.busy && p.tries > 2; });
+  return stuck || R2.key === j.id && R2.fail ? "Distance not known yet" : "Working out the distance…";
+}
 const metres = (a, b) => { const R = 6371000, r = Math.PI / 180, dLa = (b[1] - a[1]) * r, dLo = (b[0] - a[0]) * r;
   const h = Math.sin(dLa / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
 const bearing = (a, b) => Math.atan2((b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), b[1] - a[1]) * 180 / Math.PI;
@@ -634,19 +679,20 @@ const panelH = () => { const p = document.querySelector(".panel"); return p ? Ma
 function drawMap() {
   if (!dmap || !mapReady || dmapEl.hidden) return;
   const pos = S.pos, here = pos && [pos.lng, pos.lat], view = S.me ? screen() : "signin", j = queue()[0];
-  const onJob = j && ["new", "drive", "door"].includes(view), p = (onJob && j.pickup) || {}, d = (onJob && j.dropoff) || {}, toCustomer = onJob && j.status === "picked_up";
-  const shop = p.lat != null ? [p.lng, p.lat] : null, drop = d.lat != null ? [d.lng, d.lat] : null;
+  const offer = view === "offer" ? S.jobs.offers[0] : null, trip = offer || j, both = view === "new" || !!offer;   // both legs show
+  const onJob = !!offer || !!j && ["new", "drive", "door"].includes(view), toCustomer = onJob && !offer && j.status === "picked_up";
+  const ends = onJob ? endsOf(trip, !!offer, both) : {}, shop = ends.shop ? ends.shop.at : null, drop = ends.drop ? ends.drop.at : null;
   /* pins: only redrawn when they change */
-  const pk = [view, j && j.id, toCustomer].join();
+  const pk = [view, trip && trip.id, toCustomer, shop, drop].join();
   if (pk !== pinKey) {
     pinKey = pk; jobMks.forEach((m) => m.remove()); jobMks = [];
     const pin = (at, cls, ic, label) => jobMks.push(new maplibregl.Marker({ element: pinEl("jpin " + cls, icon(ic), label) }).setLngLat(at).addTo(dmap));
-    if (shop && !toCustomer) pin(shop, "shop", "store", p.name || "Restaurant");
-    if (drop && (toCustomer || view === "new")) pin(drop, "drop", "pin", "Customer");
+    if (shop && !toCustomer) pin(shop, "shop", "store", (offer ? offer.pickup_name : (j.pickup || {}).name) || "Restaurant");
+    if (drop && (toCustomer || both)) pin(drop, "drop", "pin", offer ? "Customer, about here" : "Customer");
   }
-  /* On a new job both legs show; side by side where they share a road. */
-  const lines = [], add = (coords, color, road) => lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: { color, road, offset: view === "new" ? 2.5 : 0 } });
-  const dest = toCustomer ? drop : shop, key = onJob ? j.id + ":" + toCustomer : "";
+  /* On an offer or a new job both legs show; side by side where they share a road. */
+  const lines = [], add = (coords, color, road) => lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: { color, road, offset: both ? 2.5 : 0 } });
+  const dest = toCustomer ? drop : shop, key = onJob ? trip.id + ":" + toCustomer : "";
   let g = null;
   if (onJob && here && dest && view !== "door") {
     g = RT.key === key && RT.coords ? progress(RT, here) : null;
@@ -656,10 +702,12 @@ function drawMap() {
     if (off > 300) g = null;   // too far away for the old turns to mean anything
     add(g ? g.ahead : [here, dest], toCustomer ? toCust() : TO_SHOP, g ? 1 : 0);
   }
-  if (view === "new" && shop && drop) {
-    if (R2.key !== j.id && !R2.busy) fetchRoute(R2, j.id, shop, drop);
-    add(R2.key === j.id && R2.coords || [shop, drop], toCust(), R2.key === j.id && R2.coords ? 1 : 0);
+  if (both && shop && drop) {
+    if (!R2.busy && (R2.key !== trip.id || (R2.fail && R2.fail < 4 && Date.now() - R2.at > 3000))) { R2.rough = !(ends.shop.exact && ends.drop.exact); fetchRoute(R2, trip.id, shop, drop); }
+    const road = R2.key === trip.id && R2.coords;
+    add(road || [shop, drop], toCust(), road ? 1 : 0);
   }
+  if (both && $("tripTxt")) $("tripTxt").textContent = tripText(trip);
   dmap.getSource("legs").setData({ type: "FeatureCollection", features: lines });
   if (view === "drive" && here && dest) showTurn(g);
   const dir = g && g.off < 30 ? g.dir : pos && pos.heading != null && pos.speed > 2 ? pos.heading : g ? g.dir : 0;
@@ -669,13 +717,13 @@ function drawMap() {
   }
   if (view === "signin" && meMk) { meMk.remove(); meMk = null; }
   /* camera: once per screen, then it follows while driving */
-  const ck = [view, key, view === "new" && RT.key === key && !!RT.coords && !!R2.coords, !!here].join();
+  const ck = [view, key, both && [RT.key === key && !!RT.coords, R2.key === trip.id && !!R2.coords, shop, drop], !!here].join();
   const fresh = ck !== CAM.key; if (fresh) { CAM.key = ck; CAM.follow = true; }
   if (view === "drive" && here) {
     if (CAM.follow) dmap.easeTo({ center: here, zoom: 15.6, pitch: 48, bearing: dir, padding: { top: Math.min(260, innerHeight * .3), bottom: panelH(), left: 0, right: 0 }, duration: fresh ? 0 : 900, easing: (t) => t });
   } else if (fresh) {
     dmap.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-    if (view === "new" && (shop || drop)) {
+    if (both && (shop || drop)) {
       const bb = new maplibregl.LngLatBounds(); [here, shop, drop].forEach((c) => c && bb.extend(c)); lines.forEach((l) => l.geometry.coordinates.forEach((c) => bb.extend(c)));
       dmap.fitBounds(bb, { padding: { top: 70, bottom: panelH() + 40, left: 45, right: 45 }, maxZoom: 15, pitch: 0, bearing: 0, duration: 0 });
     } else {
