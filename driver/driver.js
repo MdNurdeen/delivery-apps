@@ -2,7 +2,7 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.7.6";
+const VERSION = "0.7.7";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, colourOf, coBadge } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -147,10 +147,27 @@ async function sendSaved(force) {
 /* ---------- new-job alerts: sound, vibration, banner, phone notification ---------- */
 let known = null, actx = null, ringTimer = null, ringOut = null;
 const RING_EVERY = 2500;   // one ring lasts 1.6 s, so this is a steady ring with a short breath between
-function armSound() {
-  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) {}
+/* iPhones cut a web app's sound in the background and after a call. Coming back, the old sound engine can stay stopped, or say
+   "running" while its clock stands still. Then it is thrown away and a new one is made. */
+let ctxAt = -1, ctxDead = false;
+function armSound(tap) {
+  try {
+    if (actx && (actx.state === "closed" || ctxDead || (tap === true && actx.state !== "running" && actx.tried))) { const old = actx; actx = null; ctxDead = false; ctxAt = -1; if (old.state !== "closed") old.close().catch(() => {}); }
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state !== "running") { const c = actx; c.resume().then(() => soundHint(), () => {}); setTimeout(() => { c.tried = c.state !== "running"; }, 400); }
+  } catch (e) {}
 }
-["pointerdown", "touchend", "keydown"].forEach((ev) => document.addEventListener(ev, armSound, { passive: true }));
+/* A tap always counts as permission for sound. If an offer is waiting, that same tap starts the ring. */
+const tapSound = () => { const quiet = !actx || actx.state !== "running" || ctxDead; armSound(true); if (quiet && ringTimer) setTimeout(() => { if (ringTimer) ringOnce(); }, 150); };
+["pointerdown", "touchend", "keydown"].forEach((ev) => document.addEventListener(ev, tapSound, { passive: true }));
+/* While ringing, count as a "playback" app so the iPhone's silent switch does not mute the ring; afterwards let the driver's music be. */
+const soundMode = (m) => { try { if (navigator.audioSession) navigator.audioSession.type = m; } catch (e) {} };
+/* Only while something rings and the phone blocks the sound: say what to do. Gone at the first tap. */
+function soundHint() {
+  const need = !!ringTimer && !document.hidden && (!actx || actx.state !== "running" || ctxDead); let b = $("soundHint");
+  if (!need) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement("div"); b.id = "soundHint"; b.setAttribute("role", "status"); b.innerHTML = icon("bell") + "<span>Tap anywhere for sound</span>"; document.body.appendChild(b); }
+}
 /* Phones allow sound only after a tap and mute it again in the background, so ask for a tap whenever it is blocked. */
 /* No sound bar: the first tap anywhere turns sound on (like Roadmate). If sound is still locked, a phone notification rings instead. */
 function soundGate() { const b = document.getElementById("soundGate"); if (b) b.remove(); }
@@ -159,12 +176,15 @@ function soundGate() { const b = document.getElementById("soundGate"); if (b) b.
 armSound();
 var gateReady = false; setTimeout(() => { gateReady = true; soundGate(); }, 6000);
 setInterval(soundGate, 2000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) armSound(); setTimeout(soundGate, 300); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { armSound(); if (ringTimer) setTimeout(() => { if (ringTimer && !document.hidden) ringOnce(); }, 300); } setTimeout(soundGate, 300); });
 function ringOnce() {
   try { if (navigator.vibrate) navigator.vibrate([350, 150, 350, 150, 350]); } catch (e) {}
-  if (!actx) return;
+  soundMode("playback");
+  if (actx && actx.state === "running") { ctxDead = actx.currentTime === ctxAt; ctxAt = actx.currentTime; }   // its clock must move between two rings
+  if (!actx || actx.state !== "running" || ctxDead) { armSound(); setTimeout(soundHint, 500); }
+  if (!actx || actx.state !== "running") return;   // nothing is queued up while blocked, so rings never pile up
+  soundHint();
   try {
-    if (actx.state !== "running") actx.resume();   // iPhone says "interrupted" after a call, not "suspended"
     const t = actx.currentTime, out = ringOut = actx.createGain(); out.connect(actx.destination);
     [[988, 0], [1319, 0.18], [1760, 0.36], [988, 0.9], [1319, 1.08], [1760, 1.26]].forEach(([f, at]) => {
       const o = actx.createOscillator(), g = actx.createGain();
@@ -177,6 +197,7 @@ function ringOnce() {
 function stopRing() {
   if (!ringTimer) return;   // nothing ringing: leaves the "hear the sound" test alone
   clearInterval(ringTimer); ringTimer = null;
+  soundHint(); soundMode("auto");
   try { if (ringOut) ringOut.disconnect(); if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
 }
 /* Something still waits for this driver's answer. An offer whose time ran out no longer does. */
@@ -192,7 +213,6 @@ function noticeNew() {
     if (fresh.length) {
       const o = offers.find((x) => fresh.includes("o" + x.id)), j = q.find((x) => fresh.includes("j" + x.id));
       const line = o ? "New offer: " + (o.pickup_name || "a delivery") : "New job: " + ((j && (j.pickup || {}).name) || "a delivery");
-      ringOnce();
       if (S.tab !== "jobs" && !S.flow) { S.tab = "jobs"; S.page = ""; }   // show the job, wherever the driver was
       else if (S.flow || S.done || S.savedPage) toast(line);
       if ((document.hidden || !actx || actx.state !== "running") && "Notification" in window && Notification.permission === "granted" && navigator.serviceWorker) {
@@ -201,7 +221,7 @@ function noticeNew() {
     }
   }
   /* Keep ringing until the driver taps Got it, answers the offer, or its time runs out. */
-  if (S.me && S.me.online && needsAnswer()) { if (!ringTimer) ringTimer = setInterval(() => { if (!needsAnswer()) stopRing(); else if (!document.hidden) ringOnce(); }, RING_EVERY); }
+  if (S.me && S.me.online && needsAnswer()) { if (!ringTimer) { ringTimer = setInterval(() => { if (!needsAnswer()) stopRing(); else if (!document.hidden) ringOnce(); }, RING_EVERY); if (!document.hidden) ringOnce(); } }
   else stopRing();
   known = now;
 }
