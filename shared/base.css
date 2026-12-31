@@ -3,7 +3,7 @@
 @font-face { font-family: "Geist"; src: url("fonts/geist-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 :root {
   --bg: #ffffff; --card: #f3f4f7; --card-2: #eceef2; --card-3: #e2e5eb; --line: #eceef2;
-  --text: #0d121b; --text-2: #5b6576; --text-3: #8a93a3;
+  --text: #0d121b; --text-2: #5b6576; --text-3: #687182;
   --amber: #ffb21a; --on-amber: #14100a; --amber-wash: #fff4dc; --amber-text: #7a5200;
   --green: #14935a; --green-wash: #e3f4ec; --green-text: #0e6b41;
   --red: #d63333; --red-wash: #fbe7e7; --red-text: #a32020;
