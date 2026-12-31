@@ -2,7 +2,7 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.7.8";
+const VERSION = "0.7.9";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, colourOf, coBadge } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -383,7 +383,7 @@ function newJobView(j, offer) {
     <ol class="stops">${stop("shop", esc(p.name), esc(p.address || ""), esc(readyShort(j)))}
       ${stop("drop", to, offer ? "Full address after you take it" : d.handoff_mode === "door" ? "Leave at door" : "Hand to the customer")}</ol>
     ${offer ? `<div class="row timer-row"><span class="prog"><i data-bar="${esc(j.expires_at)}" data-id="${esc(j.id)}"></i></span><b data-expires="${esc(j.expires_at)}"></b></div>
-      <div class="act-row"><button class="btn btn-s pass" data-offer-no="${esc(j.id)}" type="button">Pass</button><button class="btn btn-go main" data-offer-yes="${esc(j.id)}" type="button">Take it</button></div>`
+      <div class="act-row"><button class="btn btn-s pass" data-offer-no="${esc(j.id)}" type="button">Pass</button><button class="btn btn-go main" data-offer-yes="${esc(j.id)}" type="button"${distWait(j) ? " disabled" : ""}>Take it</button></div>`
       : `<button class="btn btn-go main" data-gotit="${esc(j.id)}" type="button">Got it</button>`}</section>`;
 }
 /* Something new while already on a job: a card under the turn banner, never over the whole map. */
@@ -672,6 +672,15 @@ function endsOf(j, offer, rough) {
     const f = placeOf(x.address); return f && (rough || f.exact) ? f : null; };
   return { shop: end(p), drop: end(d) };
 }
+/* An offer can be taken once its distance shows (Dec 31: a $5 job of about 17 km was taken blind). After 10 seconds
+   without an answer it opens anyway, so a map problem never costs a driver the job. */
+const offerSeen = {};
+const distWait = (o) => { offerSeen[o.id] = offerSeen[o.id] || Date.now(); return /^Working/.test(tripText(o)) && Date.now() - offerSeen[o.id] < 10000; };
+function offerReady() {
+  const o = ((S.jobs && S.jobs.offers) || [])[0], b = o && document.querySelector(".tall [data-offer-yes]"); if (!b || b.dataset.offerYes !== o.id) return;
+  const w = distWait(o); if (b.disabled !== w) b.disabled = w;
+}
+setInterval(offerReady, 1000);
 function tripText(j) {
   const tail = " from the restaurant to the customer";
   if (j.distance_km) return km(j.distance_km) + tail;
@@ -760,12 +769,12 @@ function drawMap() {
   const pk = [view, trip && trip.id, toCustomer, shop, drop].join();
   if (pk !== pinKey) {
     pinKey = pk; jobMks.forEach((m) => m.remove()); jobMks = [];
-    const pin = (at, cls, ic, label) => jobMks.push(new maplibregl.Marker({ element: pinEl("jpin " + cls, icon(ic), label) }).setLngLat(at).addTo(dmap));
+    const pin = (at, cls, ic, label) => jobMks.push(new maplibregl.Marker({ element: pinEl("jpin " + cls, icon(ic), label), offset: [0, -26] }).setLngLat(at).addTo(dmap));   /* stands above its spot, so the driver's own arrow is never hidden under it */
     if (shop && !toCustomer) pin(shop, "shop", "store", (offer ? offer.pickup_name : (j.pickup || {}).name) || "Restaurant");
     if (drop && (toCustomer || both)) pin(drop, "drop", "pin", offer ? "Customer, about here" : "Customer");
   }
   /* On an offer or a new job both legs show; side by side where they share a road. */
-  const lines = [], add = (coords, color, road) => lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: { color, road, offset: both ? 2.5 : 0 } });
+  const lines = [], add = (coords, color, road) => lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: { color, road, offset: both ? 4 : 0 } });
   const dest = toCustomer ? drop : shop, key = onJob ? trip.id + ":" + toCustomer : "";
   let g = null;
   if (onJob && here && dest && view !== "door") {
@@ -782,6 +791,7 @@ function drawMap() {
     add(road || [shop, drop], toCust(), road ? 1 : 0);
   }
   if (both && $("tripTxt")) $("tripTxt").textContent = tripText(trip);
+  offerReady();
   dmap.getSource("legs").setData({ type: "FeatureCollection", features: lines });
   if (view === "drive" && here && dest) showTurn(g);
   const dir = g && g.off < 30 ? g.dir : pos && pos.heading != null && pos.speed > 2 ? pos.heading : g ? g.dir : 0;
@@ -799,7 +809,7 @@ function drawMap() {
     dmap.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
     if (both && (shop || drop)) {
       const bb = new maplibregl.LngLatBounds(); [here, shop, drop].forEach((c) => c && bb.extend(c)); lines.forEach((l) => l.geometry.coordinates.forEach((c) => bb.extend(c)));
-      dmap.fitBounds(bb, { padding: { top: 70, bottom: panelH() + 40, left: 45, right: 45 }, maxZoom: 15, pitch: 0, bearing: 0, duration: 0 });
+      dmap.fitBounds(bb, { padding: { top: 112, bottom: panelH() + 40, left: 45, right: 45 }, maxZoom: 15, pitch: 0, bearing: 0, duration: 0 });
     } else {
       const c = view === "door" ? drop || here : here;
       if (c) dmap.jumpTo({ center: c, zoom: view === "door" ? 16 : 14, pitch: 0, bearing: 0, padding: { top: 40, bottom: panelH(), left: 0, right: 0 } });
@@ -949,6 +959,7 @@ function bind() {
   each("[data-pay-no]", (b) => act(() => D.rpc("driver_confirm_payment", { p_settlement: b.dataset.payNo, p_ok: false }), "Marked as not received. Talk to your dispatcher."));
   each("[data-job] [data-act]", (b) => {
     const id = b.closest("[data-job]").dataset.job, a = b.dataset.act, j = queue().find((x) => x.id === id); if (!j) return refresh();
+    if ((a === "arrived" || a === "atdoor") && farSheet(j, a === "atdoor" ? j.dropoff : j.pickup, () => b.click())) return;
     if (a === "arrived") return act(() => D.rpc("driver_step", { p_job: id, p_step: "arrived" }));
     if (a === "picked") {
       /* The server refuses "Picked up" more than 2 minutes before the ready time (Noor, Dec 22). */
@@ -976,11 +987,23 @@ function bind() {
   each("[data-drop-saved]", (b) => { sheet(`<h2>Remove this saved delivery?</h2><p class="sub">Its photo and note are erased from this phone. Call dispatch first if the food was delivered.</p><button class="btn btn-danger btn-block gap-top" id="dropYes" type="button">Remove</button>`);
     $("dropYes").onclick = async () => { closeSheet(); await store("readwrite", (s) => s.delete(b.dataset.dropSaved)).catch(() => {}); await loadSaved(); if (!mySaved().length) S.savedPage = false; refresh(); }; });
 }
+/* "I'm here" or "Finish" far from the place: ask once before it counts. Returns true when it asked. */
+const farOk = {};
+function farSheet(j, to, go) {
+  to = to || {}; const p = S.pos, k = j.id + ":" + j.status;
+  if (!p || to.lat == null || to.lng == null || farOk[k] || (p.acc || 0) > 500) return false;
+  const m = metres([p.lng, p.lat], [Number(to.lng), Number(to.lat)]); if (m < 400) return false;
+  sheet(`<h2>You are ${distTxt(m)} away</h2><p class="sub">Go on only if the map is wrong.</p>
+    <button class="btn btn-go btn-block gap-top" id="farNo" type="button">Not there yet</button><button class="btn btn-s btn-block gap-top" id="farYes" type="button">I am there</button>`);
+  $("farNo").onclick = closeSheet; $("farYes").onclick = () => { farOk[k] = true; closeSheet(); go(); };
+  return true;
+}
 function closeFlow() { if (S.flow && S.flow.url) URL.revokeObjectURL(S.flow.url); S.flow = null; }
 async function finish() {
   const f = S.flow, j = f.job; if (!f || f.saving || S.busy) return;
   f.note = $("noteIn").value.trim();
   if (f.kind === "door" && !f.file && f.note.length < 3) { f.error = "Take a photo at the door, or write a note."; return render(); }
+  if (farSheet(j, j.dropoff, finish)) return;
   const at = new Date().toISOString(); f.saving = true; f.error = ""; S.busy = "1"; render();
   let blob = null, x = null;
   try {

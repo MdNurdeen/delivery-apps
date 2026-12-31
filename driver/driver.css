@@ -143,6 +143,7 @@ h2.first { margin: 4px 0 8px; }
 .carpin { display: grid; place-items: center; width: 44px; height: 44px; border: 3px solid #fff; border-radius: 50%; background: var(--co, #ffb21a); color: var(--onco, #14100a); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
 .carpin svg { width: 22px; height: 22px; fill: var(--onco, #14100a); }
 .jpin { display: grid; place-items: center; width: 34px; height: 34px; border: 2.5px solid #fff; border-radius: 10px; background: #0d121b; color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+.jpin::after { content: ""; position: absolute; left: 50%; bottom: -10px; width: 3px; height: 9px; margin-left: -1.5px; background: #fff; border-radius: 0 0 2px 2px; box-shadow: 0 1px 2px rgba(0,0,0,.35); } .carpin { z-index: 2; }
 .jpin.drop { border-radius: 50%; background: #d63333; }
 .jpin .i { width: 17px; height: 17px; }
 .youdot { width: 18px; height: 18px; border: 3px solid #fff; border-radius: 50%; background: #14935a; box-shadow: 0 1px 5px rgba(0,0,0,.4); }
@@ -214,6 +215,6 @@ h2.first { margin: 4px 0 8px; }
 /* the way to Dispatch, left, just above the panel */
 .own { position: absolute; left: 12px; bottom: calc(100% + 12px); display: flex; align-items: center; gap: 9px; padding: 8px 15px 8px 9px; border-radius: 14px; background: var(--bg); box-shadow: var(--shadow); line-height: 1.25; font-size: 14px; text-align: left; }
 .own .ic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: #0d121b; color: #ffb21a; } .own .i { width: 18px; height: 18px; } .red-t { color: var(--red-text); font-weight: 650; }
-.panel:has(.own) .own { bottom: calc(100% + 26px); }
+.panel:has(.own) .own { bottom: calc(100% + 26px); } @media (max-width: 379px) { .panel.drive:has(.own) .own { bottom: calc(100% + 84px); } }
 
 #soundHint { position: fixed; z-index: 9; top: calc(12px + var(--safe-t)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 18px; border-radius: 23px; background: var(--red, #d63333); color: #fff; font-weight: 650; white-space: nowrap; pointer-events: none; box-shadow: var(--shadow); }
