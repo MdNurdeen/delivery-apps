@@ -2,7 +2,7 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.7.7";
+const VERSION = "0.7.8";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, colourOf, coBadge } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -350,7 +350,7 @@ function offlineView(me) {
       <button class="box" data-tab="money" type="button"><span class="hint">Today</span><b class="fig">${S.money ? money(t.cents) : "…"}</b><span class="hint">${t.jobs.length} ${t.jobs.length === 1 ? "delivery" : "deliveries"}</span></button>
       <button class="box" data-tab="money" type="button"><span class="hint">Owed to you</span><b class="fig">${S.money ? money(S.money.owed_cents) : "…"}</b><span class="hint ell">by ${esc(me.company)}</span></button></div>
       <button class="btn btn-go main" id="onlineBtn" type="button">Go online</button>
-      <p class="hint center">${queue().length ? `You have ${queue().length === 1 ? "a job" : queue().length + " jobs"} waiting. Go online to see ${queue().length === 1 ? "it" : "them"}.` : "Dispatch sees your location only while you are online."}</p></section>`;
+      <p class="hint center">${queue().length ? `You have ${queue().length === 1 ? "a job" : queue().length + " jobs"} waiting. Go online to see ${queue().length === 1 ? "it" : "them"}.` : "Dispatch sees your location only while you are online. A customer sees it while you bring their food."}</p></section>`;
 }
 const callCirc = (me) => me.company_phone ? `<a class="circ" href="tel:${esc(tel(me.company_phone))}" aria-label="Call dispatch">${icon("phone")}</a>` : "";
 /* "Switch to dispatch": only for someone who also runs a delivery company. */
