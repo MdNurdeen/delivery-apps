@@ -2,22 +2,22 @@
    Tokens follow the approved dispatch mockup. Never write a colour outside :root. */
 @font-face { font-family: "Geist"; src: url("fonts/geist-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 :root {
-  --bg: #ffffff; --card: #f3f4f7; --card-2: #eceef2; --card-3: #e2e5eb; --line: #eceef2;
-  --text: #0d121b; --text-2: #5b6576; --text-3: #687182;
-  --amber: #ffb21a; --on-amber: #14100a; --amber-wash: #fff4dc; --amber-text: #7a5200;
+  --bg: #ffffff; --card: #f6f3ef; --card-2: #ece7e0; --card-3: #e5dfd6; --line: #e9e4dc;
+  --text: #1c1510; --text-2: #60564d; --text-3: #6f665d;
+  --amber: #f4a51c; --on-amber: #2a1408; --amber-wash: #fff4dc; --amber-text: #7a5200;
   --green: #14935a; --green-wash: #e3f4ec; --green-text: #0e6b41;
-  --red: #d63333; --red-wash: #fbe7e7; --red-text: #a32020;
-  --ink: #0d121b; --on-ink: #ffffff;
+  --red: #c9302c; --red-wash: #fbe7e7; --red-text: #a32020;
+  --ink: #1c1510; --on-ink: #ffffff;
   --r: 10px; --r-lg: 14px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f1218; --card: #1a1f28; --card-2: #212734; --card-3: #2c3342; --line: #232a36;
-    --text: #eef1f6; --text-2: #a8b1c0; --text-3: #7d8797;
+    --bg: #171411; --card: #25201b; --card-2: #2e2721; --card-3: #3b332b; --line: #332c25;
+    --text: #f7f2ec; --text-2: #beb4a9; --text-3: #9a9085;
     --amber-wash: #3a2e12; --amber-text: #ffcf6e;
     --green: #22a96b; --green-wash: #12301f; --green-text: #6fdca4;
     --red: #e04848; --red-wash: #3a1717; --red-text: #ff9a9a;
-    --ink: #eef1f6; --on-ink: #0f1218;
+    --ink: #f7f2ec; --on-ink: #171411;
   }
   .sheet-bg { background: rgba(0,0,0,.55); }
   .sw::after { background: #eef1f6; }
@@ -98,6 +98,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 /* page shells */
 .wrap { max-width: 520px; margin: 0 auto; padding: 24px 16px 48px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; margin-bottom: 20px; }
+.brand-logo { width: 104px; height: auto; display: block; } .brand-app { padding-left: 10px; border-left: 1px solid currentColor; line-height: 1; font-weight: 600; }
 .brand-mark { width: 32px; height: 32px; border-radius: 9px; background: var(--amber); display: grid; place-items: center; color: var(--on-amber); }
 .section { margin-top: 28px; }
 .section > h2 { margin-bottom: 6px; }
@@ -121,7 +122,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible
 .pw-wrap input { padding-right: 56px; width: 100%; }
 .pw-eye { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); display: grid; place-items: center; width: 48px; height: 48px; border-radius: 10px; color: var(--muted, #5b6474); background: transparent; }
 .pw-eye .i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.pw-eye.on { color: var(--text, #0d121b); }
+.pw-eye.on { color: var(--text, #1c1510); }
 .pw-eye.on .i path { stroke-dasharray: 2 2; }
 .or-line { display: flex; align-items: center; gap: 12px; margin: 18px 0 12px; color: var(--text-2, #5b6474); font-size: .875rem; }
 .or-line::before, .or-line::after { content: ""; flex: 1; height: 1px; background: var(--line, #e3e6ec); }

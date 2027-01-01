@@ -2,8 +2,8 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.7.9";
-const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, colourOf, coBadge } = window.DUI;
+const VERSION = "0.8.0";
+const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, colourOf, coBadge, brand } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
   tab: "jobs", loadError: "", busy: "", lastPing: 0, pos: null, watch: null, wake: null,
@@ -568,7 +568,7 @@ function joinedPending() {
   try { const j = JSON.parse(localStorage.getItem(JOINED) || "null"); return j && j.email === D.email() ? j : null; } catch (e) { return null; }
 }
 function waitingView(j) {
-  return `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("nav")}</span>Driver</div>
+  return `<div class="wrap">${brand()}
     <h1>You have joined ${esc(j.company)}</h1>
     <p class="sub" style="margin-top:8px">${esc(j.company)} is still waiting for approval. You can go online and get jobs as soon as they are approved.</p>
     <button class="btn btn-go btn-big btn-block" id="againBtn" type="button" style="margin-top:20px">Check again</button>
@@ -577,7 +577,7 @@ function waitingView(j) {
     <p class="version">Driver · v${VERSION}</p></div>`;
 }
 function joinView() {
-  return `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("nav")}</span>Driver</div>
+  return `<div class="wrap">${brand()}
     <h1>${S.adding ? "Add a delivery company" : "Join your delivery company"}</h1>
     <p class="sub">${S.adding ? "Their dispatcher gives you a 10-character code. You stay with your other companies." : "Your dispatcher gives you a 10-character code."}</p>
     <form id="joinForm" novalidate><div class="field"><label for="joinCode">Code</label>

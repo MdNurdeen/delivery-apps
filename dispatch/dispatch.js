@@ -1,7 +1,7 @@
 /* Dispatch app, for delivery companies. This file: loading, the live screen, one order, messages and the map.
    pages.js: drivers, money, More and sign-up. Every action goes through a server function that checks the caller. */
 "use strict";
-const VERSION = "0.7.5";
+const VERSION = "0.8.0";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, toast, bindAuth, phoneTxt, plural, canMap } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", companies: null, cid: null, company: null, tab: "live", stack: [], up: 0,
@@ -249,7 +249,7 @@ function paintCo() {
 }
 const routeCo = () => window.DUI.colourOf(S.company && S.company.color)[dark ? 3 : 0];
 function render() {
-  document.title = "Dispatch"; paintCo();
+  document.title = "PlateBy Dispatch"; paintCo();
   if (!D.signedIn()) return gate("signin", signinHtml(), () => bindAuth(S, render, () => { S.companies = null; refresh(); }));
   if (S.companies === null) return gate("load", `<div class="home"><div><div class="page center" style="padding-top:38vh">${S.loadError ? `<p>${esc(S.loadError)}</p><button class="btn mt" data-do="again" type="button">Try again</button>` : `<p class="t2">Loading…</p>`}</div></div></div>`);
   if (S.adding || !S.cid) return signup();
