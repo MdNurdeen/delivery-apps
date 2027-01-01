@@ -62,10 +62,13 @@
     const u = await call("/auth/v1/user"), f = (u.factors || []).filter((x) => x.factor_type === "totp");
     P.factor = (f.find((x) => x.status === "verified") || {}).id || null; P.secret = null; P.gate = "code"; P.half = f.filter((x) => x.status !== "verified").map((x) => x.id);
   }
+  /* The server sends the picture as plain SVG text, and a # in it cuts the address short, so it is encoded again. */
+  const picture = (q) => { const i = String(q).indexOf("<svg"), raw = i >= 0 ? String(q).slice(i) : decodeURIComponent(String(q).slice(String(q).indexOf(",") + 1)); return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(raw); };
+  const phone = /iPhone|iPad|iPod|Android/.test(navigator.userAgent), apple = /iPhone|iPad|iPod/.test(navigator.userAgent);
   async function enroll() {
     for (const id of P.half || []) await call("/auth/v1/factors/" + id, undefined, "DELETE").catch(() => {});
     const d = await call("/auth/v1/factors", { factor_type: "totp", friendly_name: "PlateBy admin " + Date.now().toString(36), issuer: "PlateBy" });
-    P.secret = { id: d.id, qr: d.totp.qr_code, text: d.totp.secret, uri: d.totp.uri };
+    P.secret = { id: d.id, qr: picture(d.totp.qr_code), text: d.totp.secret, uri: d.totp.uri };
   }
 
   /* ---------- small parts ---------- */
@@ -88,10 +91,10 @@
       <button class="btn btn-big btn-block btn-google" id="pbGoogle" type="button" style="margin-top:18px">Continue with Google</button><p class="hint" style="margin-top:14px">This is a separate sign-in from Delivery.</p>`;
     if (P.gate === "no") return `<h1>Not an admin account</h1><p class="sub">This account cannot open the PlateBy control room.</p><button class="btn btn-s btn-block" id="pbOut" type="button" style="margin-top:20px">Sign out</button>`;
     const setUp = !P.factor;
-    return `<h1>${setUp ? "Set up your phone code" : "Code from your phone"}</h1><p class="sub">${setUp ? "So nobody gets in with only your Google account. Use an authenticator app, such as Google Authenticator. It is free." : "Open your authenticator app and type the 6 digits for PlateBy."}</p>
+    return `<h1>${setUp ? "Set up your phone code" : "Code from your phone"}</h1><p class="sub">${setUp ? "So nobody gets in with only your Google account. " + (apple ? "Your iPhone can make the codes by itself, in the Passwords app. There is nothing to download." : "Use an authenticator app, such as Google Authenticator. It is free.") : "Open " + (apple ? "Passwords" : "your authenticator app") + " and type the 6 digits for PlateBy."}</p>
       ${P.msg ? `<div class="note note-err" role="alert">${esc(P.msg)}</div>` : ""}
       ${setUp && !P.secret ? `<button class="btn btn-go btn-big btn-block" id="pbEnroll" type="button" style="margin-top:18px">Start</button>` : `
-      ${setUp ? `<div class="totp"><img src="${esc(P.secret.qr)}" alt="Code to scan with your authenticator app" width="180" height="180"><div><p>On a computer: scan this with the app.</p><p class="gap">On this phone:</p><a class="btn btn-s" href="${esc(P.secret.uri)}">Open the app</a> <button class="btn btn-s" id="pbCopy" type="button">Copy the key</button></div></div>` : ""}
+      ${setUp ? (phone ? `<ol class="steps">${apple ? `<li>Tap Copy the key.</li><li>Open the Passwords app, tap +, and make a new password named PlateBy admin. Save it.</li><li>Open it, tap Set Up Code, then Enter Setup Key, and paste.</li><li>It shows 6 digits. Type them here.</li>` : `<li>Tap Copy the key.</li><li>In your authenticator app, add an account by setup key, and paste.</li><li>It shows 6 digits. Type them here.</li>`}</ol><button class="btn btn-s btn-block" id="pbCopy" type="button" style="margin-top:12px">Copy the key</button>` : `<div class="totp"><img src="${esc(P.secret.qr)}" alt="Code to scan with your phone" width="200" height="200"><div><p>Scan this with your phone's camera, or with your authenticator app. An iPhone saves it in Passwords.</p><p class="gap"><button class="btn btn-s" id="pbCopy" type="button">Copy the key instead</button></p></div></div>`) : ""}
       <form id="pbCode"><div class="field"><label for="pbDigits">6 digits</label><input id="pbDigits" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456"></div>
       <button class="btn btn-go btn-big btn-block" type="submit" style="margin-top:14px">Open</button></form>`}
       <button class="btn btn-s btn-block" id="pbOut" type="button" style="margin-top:14px">Sign out</button>`;
@@ -213,7 +216,7 @@
     on("pbOut", () => { const s = get(SK); put(SK, null); P.ov = null; P.gate = "signin"; P.msg = ""; if (s) fetch(URL_ + "/auth/v1/logout?scope=local", { method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + s.a } }).catch(() => {}); draw(); });
     on("pbGoogle", () => { location.href = URL_ + "/auth/v1/authorize?provider=google&prompt=select_account&redirect_to=" + encodeURIComponent(location.href.split(/[?#]/)[0]); });
     on("pbEnroll", async () => { $("pbEnroll").disabled = true; P.msg = ""; try { await enroll(); } catch (e) { P.msg = e.message; } draw(); });
-    on("pbCopy", async () => { try { await navigator.clipboard.writeText(P.secret.text); toast("Copied. Paste it in your authenticator app."); } catch (e) { toast("Could not copy."); } });
+    on("pbCopy", async () => { try { await navigator.clipboard.writeText(P.secret.text); toast("Copied."); } catch (e) { toast("Could not copy."); } });
     on("pbCode", async (e) => {
       e.preventDefault(); const code = $("pbDigits").value.replace(/\D/g, ""), id = P.factor || P.secret.id; if (code.length !== 6) { P.msg = "Type the 6 digits."; return draw(); }
       e.target.querySelector("button").disabled = true;
