@@ -49,3 +49,10 @@ h2.sub-h { margin-top: 28px; font-size: 1.0625rem; }
 @media (max-width: 700px) { .pb-nav { gap: 0; padding: 4px; } .pb-nav button { position: relative; flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; min-height: 52px; padding: 4px 0; font-size: .6875rem; } .pb-nav b { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 17px; padding: 0 4px; font-size: .6875rem; line-height: 17px; } }
 .pb input[type="search"], .pb #pbDigits { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--text-3); border-radius: var(--r); background: var(--bg); }
 .steps { display: grid; gap: 10px; margin: 16px 0 0 20px; }
+.tile small.up { color: var(--green-text); } .tile small.down { color: var(--red-text); } .tile small { font-size: .875rem; }
+.bar-head { display: flex; align-items: end; justify-content: space-between; } .bar-head span { display: flex; gap: 4px; } .bar-head button { min-height: 44px; padding: 0 10px; font-weight: 600; color: var(--text-2); } .bar-head button.on { color: var(--text); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; text-decoration-color: var(--amber); }
+.bars.thin { gap: 1px; } .bars.hours { height: 90px; } .bars.hours span { flex: 1; height: 100%; display: flex; align-items: flex-end; } .hour-l { display: flex; justify-content: space-between; color: var(--text-2); font-size: .8125rem; margin-top: 4px; }
+@media (min-width: 760px) { .two { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; } }
+.todo { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; } .todo li { padding: 4px 10px; border-radius: 8px; background: var(--amber-wash); color: var(--amber-text); font-weight: 600; font-size: .9375rem; }
+.chips-row { display: flex; gap: 6px; overflow-x: auto; margin: 14px 0 6px; } .chip-b { flex: none; min-height: 44px; padding: 0 14px; border-radius: 99px; background: var(--card); font-weight: 600; } .chip-b.on { background: var(--ink); color: var(--on-ink); }
+.pb-nav[hidden] { display: none; }
