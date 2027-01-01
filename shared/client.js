@@ -220,7 +220,7 @@
   /* Sign-in screen used by all three apps. */
   function authHtml(title, sub, mode, error, notice) {
     /* Google sign-in only (Muse #27): no email and password, no Create account. */
-    return `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("car")}</span>Delivery</div>
+    return `<div class="wrap">${brand()}
       <h1>${esc(title)}</h1>
       <p class="sub">${esc(sub)}</p>
       ${error ? `<div class="note note-err" role="alert">${esc(error)}</div>` : ""}${notice ? `<div class="note note-ok">${esc(notice)}</div>` : ""}
@@ -254,7 +254,7 @@
 
   /* After a password-reset email link: set a new password. Returns true if it took over the screen. */
   function recoveryScreen(root, done) {
-    root.innerHTML = `<div class="wrap"><div class="brand"><span class="brand-mark">${icon("car")}</span>Delivery</div>
+    root.innerHTML = `<div class="wrap">${brand()}
       <h1>Set a new password</h1><form id="pwForm" novalidate>
       <div class="field"><label for="pwNew">New password</label><div class="pw-wrap"><input id="pwNew" type="password" autocomplete="new-password" minlength="8">${eyeBtn("pwNew")}</div></div>
       <div id="pwErr"></div><button class="btn btn-go btn-big btn-block" type="submit" style="margin-top:18px">Save password</button></form></div>`;
@@ -292,10 +292,12 @@
   const phoneTxt = (p) => { const d = String(p || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
     return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : String(p || ""); };
   /* "1 driver", "2 drivers" (#32). */
+  /* The PlateBy name, and which app this is. */
+  const brand = (app) => `<div class="brand"><svg class="brand-logo" viewBox="9 -3 477 136" role="img" aria-label="PlateBy"><path fill="currentColor" fill-rule="evenodd" d="M9.7 100V0H43a36 36 0 0 1 0 72H32.7V100ZM32.7 16A21.5 21.5 0 1 1 32.7 56z"/><path fill="none" stroke="currentColor" stroke-width="3" d="M29.5 28A13.6 13.6 0 1 1 29.5 44"/><path fill="currentColor" d="M83.7 100V-2.8H105.3V100ZM146.9 101.4Q137.4 101.4 129.9 96.7Q122.5 92.1 118.2 84Q113.9 75.9 113.9 65.6Q113.9 55.2 118.2 47.2Q122.5 39.1 129.9 34.4Q137.4 29.8 146.9 29.8Q153.8 29.8 159.4 32.4Q165 35.1 168.5 39.9Q172.1 44.6 172.5 50.7V80.5Q172.1 86.5 168.6 91.3Q165.1 96 159.5 98.7Q153.8 101.4 146.9 101.4ZM151.3 81.9Q158.2 81.9 162.4 77.3Q166.7 72.7 166.7 65.6Q166.7 60.8 164.8 57.1Q162.9 53.4 159.4 51.4Q155.9 49.3 151.4 49.3Q146.9 49.3 143.4 51.4Q139.9 53.4 137.9 57.1Q135.8 60.8 135.8 65.6Q135.8 70.2 137.8 73.9Q139.8 77.6 143.3 79.8Q146.9 81.9 151.3 81.9ZM165.8 100V81.4L169.1 64.7L165.8 48V31.2H187.1V100ZM209.7 100V2.7H231.3V100ZM194.1 49.6V31.2H246.9V49.6ZM287.9 101.6Q276.7 101.6 268 97Q259.3 92.3 254.3 84.1Q249.4 75.9 249.4 65.6Q249.4 55.2 254.3 47.1Q259.1 39 267.5 34.3Q275.9 29.6 286.4 29.6Q296.6 29.6 304.3 34Q312.1 38.4 316.6 46.2Q321.1 54 321.1 64Q321.1 65.9 320.8 67.9Q320.6 70 320.1 72.7L260.7 72.8V57.9L310.9 57.8L301.5 64Q301.4 58.1 299.7 54.2Q298 50.3 294.6 48.2Q291.3 46.2 286.5 46.2Q281.4 46.2 277.6 48.5Q273.9 50.9 271.8 55.1Q269.8 59.4 269.8 65.4Q269.8 71.5 272 75.8Q274.2 80.2 278.2 82.5Q282.2 84.8 287.8 84.8Q292.9 84.8 297 83.1Q301.1 81.3 304.2 77.8L316.1 89.7Q311 95.6 303.8 98.6Q296.6 101.6 287.9 101.6ZM348 100V82.7H371.5Q378 82.7 381.7 78.9Q385.4 75.1 385.4 69.5Q385.4 65.7 383.7 62.8Q382 59.8 379 58.1Q375.9 56.4 371.5 56.4H348V39.5H369.7Q375.2 39.5 378.6 36.8Q382 34 382 28.3Q382 22.8 378.6 20Q375.2 17.3 369.7 17.3H348V0H373.9Q383.6 0 390.3 3.5Q397 7.1 400.6 13Q404.1 19 404.1 26.2Q404.1 35.4 398.1 41.8Q392.2 48.2 380.6 50.6L381.2 43.1Q393.8 45.5 400.6 52.8Q407.5 60.2 407.5 71Q407.5 79.2 403.5 85.8Q399.4 92.3 391.9 96.2Q384.3 100 373.6 100ZM331 100V0H353V100ZM438.6 100.3 410.2 31.2H433.6L451.6 86H443L461.4 31.2H484.8L455.3 100.3ZM420.9 129 441.6 84.4 455.3 100.3 443.1 129Z"/></svg><span class="brand-app">${esc(app || { driver: "Driver", dispatch: "Dispatch", admin: "Admin" }[(document.querySelector("script[data-app]") || { dataset: {} }).dataset.app] || "Delivery")}</span></div>`;
   const plural = (n, one, many) => `${n} ${Number(n) === 1 ? one : (many || one + "s")}`;
   /* A delivery company's own colour: background, the text on it, its name, and a lighter one for route lines on the night map. The database allows only these names.
      No red (it means "act now"). Anything unknown, or a server without colours, is yellow. */
-  const COLOURS = { yellow: ["#ffb21a", "#14100a", "Yellow", "#ffb21a"], orange: ["#f2711c", "#14100a", "Orange", "#ff8b3d"], pink: ["#cf2f74", "#ffffff", "Pink", "#f56fa6"], purple: ["#6d3fe0", "#ffffff", "Purple", "#a78bff"],
+  const COLOURS = { yellow: ["#f4a51c", "#2a1408", "Yellow", "#f4a51c"], orange: ["#f2711c", "#2a1408", "Orange", "#ff8b3d"], pink: ["#cf2f74", "#ffffff", "Pink", "#f56fa6"], purple: ["#6d3fe0", "#ffffff", "Purple", "#a78bff"],
     blue: ["#1c64e0", "#ffffff", "Blue", "#62a0ff"], teal: ["#0b7a80", "#ffffff", "Teal", "#35c0c6"], green: ["#187a3c", "#ffffff", "Green", "#46c479"], brown: ["#86562a", "#ffffff", "Brown", "#d39a5f"] };
   const colourOf = (k) => COLOURS[k] || COLOURS.yellow;
   const coBadge = (name, k, cls) => { const c = colourOf(k); return `<span class="cob ${cls || ""}" style="background:${c[0]};color:${c[1]}" aria-hidden="true">${esc((String(name || "").trim()[0] || "?").toUpperCase())}</span>`; };
@@ -308,9 +310,9 @@
     if (!COLOURS[k]) k = "yellow"; if (themed === k) return false; themed = k;
     const c = COLOURS[k], dk = matchMedia("(prefers-color-scheme: dark)").matches, gr = k === "green" || k === "teal", set = (n, v) => document.documentElement.style.setProperty(n, v);
     /* green already means "good" and "free", so a green or teal company gets grey tips, a dark "You" and a slate dispatch chat */
-    const wash = k === "yellow" ? (dk ? ["#3a2d10", "#ffd27a"] : ["#fff1d1", "#6b4700"]) : gr ? (dk ? ["#2b3341", "#d3d9e3"] : ["#e2e6ec", "#3a4353"]) : dk ? [mixHex(c[0], "#0f131b", .28), mixHex(c[3], "#ffffff", .55)] : [mixHex(c[0], "#ffffff", .14), mixHex(c[0], "#000000", .7)];
-    [["--co", c[0]], ["--onco", c[1]], ["--amber", c[0]], ["--on-amber", c[1]], ["--onamber", c[1]], ["--wash", wash[0]], ["--washt", wash[1]], ["--amber-wash", wash[0]], ["--amber-text", wash[1]], ["--me", gr ? "#0d121b" : c[0]], ["--disp", gr ? "#4a5568" : "#0e6b41"]].forEach(([n, v]) => set(n, v));
+    const wash = k === "yellow" ? (dk ? ["#3a2d10", "#ffd27a"] : ["#fff1d1", "#6b4700"]) : gr ? (dk ? ["#2b3341", "#d3d9e3"] : ["#e2e6ec", "#3a4353"]) : dk ? [mixHex(c[0], "#171411", .28), mixHex(c[3], "#ffffff", .55)] : [mixHex(c[0], "#ffffff", .14), mixHex(c[0], "#000000", .7)];
+    [["--co", c[0]], ["--onco", c[1]], ["--amber", c[0]], ["--on-amber", c[1]], ["--onamber", c[1]], ["--wash", wash[0]], ["--washt", wash[1]], ["--amber-wash", wash[0]], ["--amber-text", wash[1]], ["--me", gr ? "#1c1510" : c[0]], ["--disp", gr ? "#4a5568" : "#0e6b41"]].forEach(([n, v]) => set(n, v));
     return true;
   }
-  global.DUI = { themeCo, COLOURS, colourOf, coBadge, ICONS, esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, recoveryScreen, canMap, phoneTxt, plural };
+  global.DUI = { themeCo, COLOURS, colourOf, coBadge, ICONS, esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, recoveryScreen, canMap, phoneTxt, plural, brand };
 })(window);

@@ -48,7 +48,7 @@
     const paint = () => {
       if (!map.getLayer("fsa-fill")) return;
       const list = ["literal", [...served]];
-      map.setPaintProperty("fsa-fill", "fill-color", ["case", ["in", ["get", "fsa"], list], (getComputedStyle(document.documentElement).getPropertyValue("--amber").trim() || "#ffb21a"), "#ffffff"]);
+      map.setPaintProperty("fsa-fill", "fill-color", ["case", ["in", ["get", "fsa"], list], (getComputedStyle(document.documentElement).getPropertyValue("--amber").trim() || "#f4a51c"), "#ffffff"]);
       map.setPaintProperty("fsa-fill", "fill-opacity", ["case", ["in", ["get", "fsa"], list], 0.45, 0.01]);
     };
     map.on("load", () => {
@@ -58,8 +58,8 @@
       map.addLayer({ id: "fsa-line", type: "line", source: "fsa", paint: { "line-color": "#5b6576", "line-width": 0.8, "line-opacity": 0.6 } });
       map.addLayer({ id: "fsa-label", type: "symbol", source: "fsa", minzoom: 9.5,
         layout: { "text-field": ["get", "fsa"], "text-size": 13, "text-font": ["Noto Sans Regular"] },
-        paint: { "text-color": "#0d121b", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } });
-      map.addLayer({ id: "ring", type: "line", source: "ring", paint: { "line-color": "#0d121b", "line-width": 2, "line-dasharray": [2, 2] } });
+        paint: { "text-color": "#1c1510", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } });
+      map.addLayer({ id: "ring", type: "line", source: "ring", paint: { "line-color": "#1c1510", "line-width": 2, "line-dasharray": [2, 2] } });
       paint();
       if (served.size) {
         const b = new maplibregl.LngLatBounds();
