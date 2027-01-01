@@ -9,9 +9,10 @@
   const AREAS = [["home", "Home", "list"], ["orders", "Orders", "clock"], ["restaurants", "Restaurants", "store"], ["delivery", "Delivery", "car"], ["security", "Security", "bell"], ["controls", "Controls", "gear"]];
   const get = (k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } };
   const put = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
-  const P = { area: get(AK) || "home", gate: "", ov: null, err: "", at: 0, orders: null, show: "open", find: "", factor: null, secret: null, msg: "", alerts: false, rfind: "", day: null };
+  const P = { area: get(AK) || "home", gate: "", ov: null, err: "", at: 0, orders: null, show: "open", find: "", factor: null, secret: null, msg: "", alerts: false, rfind: "", day: null, days: 30, by: "orders", num: null, sec: "now", act: null, kind: "all", in: false };
   if (!AREAS.some((a) => a[0] === P.area)) P.area = "home";
-  window.PB_AREA = () => P.area;
+  /* One door: Delivery shows only after this panel knows who is here. */
+  window.PB_AREA = () => P.in ? P.area : "";
 
   /* ---------- talking to PlateBy ---------- */
   const claims = (t) => { try { return JSON.parse(atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); } catch (e) { return {}; } };
@@ -41,20 +42,23 @@
 
   /* ---------- loading ---------- */
   async function load(force) {
-    if (P.area === "delivery") return;
-    if (!get(SK)) { P.gate = "signin"; return draw(); }
+    if (P.area === "delivery" && P.in) return;
+    if (!get(SK)) { P.in = false; P.gate = "signin"; return draw(); }
     if (P.gate === "code" && !force) return;
     try {
       if (!P.ov || P.gate) {
         const s = await rpc("admin_state");
-        if (!s.admin) { P.gate = "no"; return draw(); }
+        if (!s.admin) { P.in = false; P.gate = "no"; return draw(); }
+        P.in = true;
+        if (P.area === "delivery") { P.gate = ""; nav(); return window.DeliveryAdmin.show(); }
         if (!s.second_step) { await askCode(); return draw(); }
       }
       P.gate = "";
-      const jobs = [rpc("admin_overview")]; if (P.area === "orders") jobs.push(rpc("admin_orders", { p_find: P.find, p_show: P.show }));
-      const [o, l] = await Promise.all(jobs); P.ov = o; if (l) P.orders = l; P.err = ""; P.at = Date.now();
+      const jobs = [rpc("admin_overview")]; const third = P.area === "orders" ? "orders" : P.area === "home" ? "num" : P.area === "security" && P.sec === "act" && !P.more ? "act" : "";
+      if (third) jobs.push(third === "orders" ? rpc("admin_orders", { p_find: P.find, p_show: P.show }) : third === "num" ? rpc("admin_numbers", { p_days: P.days }) : rpc("admin_activity", { p_kind: P.kind }));
+      const [o, l] = await Promise.all(jobs); P.ov = o; if (third && l) P[third] = l; P.err = ""; P.at = Date.now();
     } catch (e) {
-      if (e.message === "signed out") P.gate = "signin"; else if (/code from your phone/.test(e.message)) { P.ov = null; await askCode().catch(() => {}); } else P.err = e.message;
+      if (e.message === "signed out") { P.in = false; P.gate = "signin"; } else if (/code from your phone/.test(e.message)) { P.ov = null; await askCode().catch(() => {}); } else P.err = e.message;
     }
     if (!sheetOpen() && !/^(pbFind|rFind|noticeIn)$/.test((document.activeElement || {}).id || "")) draw();
   }
@@ -72,6 +76,7 @@
   }
 
   /* ---------- small parts ---------- */
+  const kv = (a, b) => `<div class="kv"><span>${a}</span><span>${b}</span></div>`;
   const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - new Date(t)) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + (Math.round(m / 1440) === 1 ? " day ago" : " days ago"); };
   const when = (t) => t ? new Date(t).toLocaleString("en-CA", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const date = (t) => t ? new Date(t).toLocaleDateString("en-CA", { month: "short", day: "numeric" }) : "";
@@ -87,9 +92,9 @@
 
   /* ---------- pages ---------- */
   function gateHtml() {
-    if (P.gate === "signin") return `<h1>PlateBy control room</h1><p class="sub">Restaurants, orders and security. Sign in with your PlateBy owner account.</p>${P.msg ? `<div class="note note-err" role="alert">${esc(P.msg)}</div>` : ""}
-      <button class="btn btn-big btn-block btn-google" id="pbGoogle" type="button" style="margin-top:18px">Continue with Google</button><p class="hint" style="margin-top:14px">This is a separate sign-in from Delivery.</p>`;
-    if (P.gate === "no") return `<h1>Not an admin account</h1><p class="sub">This account cannot open the PlateBy control room.</p><button class="btn btn-s btn-block" id="pbOut" type="button" style="margin-top:20px">Sign out</button>`;
+    if (P.gate === "signin") return `<h1>PlateBy admin</h1><p class="sub">For the owner of PlateBy only.</p>${P.msg ? `<div class="note note-err" role="alert">${esc(P.msg)}</div>` : ""}
+      <button class="btn btn-big btn-block btn-google" id="pbGoogle" type="button" style="margin-top:18px">Continue with Google</button>`;
+    if (P.gate === "no") return `<h1>Not an admin account</h1><p class="sub">Sign in with the account that runs PlateBy.</p><button class="btn btn-s btn-block" id="pbOut" type="button" style="margin-top:20px">Sign out</button>`;
     const setUp = !P.factor;
     return `<h1>${setUp ? "Set up your phone code" : "Code from your phone"}</h1><p class="sub">${setUp ? "So nobody gets in with only your Google account. " + (apple ? "Your iPhone can make the codes by itself, in the Passwords app. There is nothing to download." : "Use an authenticator app, such as Google Authenticator. It is free.") : "Open " + (apple ? "Passwords" : "your authenticator app") + " and type the 6 digits for PlateBy."}</p>
       ${P.msg ? `<div class="note note-err" role="alert">${esc(P.msg)}</div>` : ""}
@@ -108,16 +113,28 @@
     o.pins.filter((p) => p.locks > 0).forEach((p) => l.push(["security", `Wrong PINs at ${p.name}`, `${p.wrong} wrong tries, locked ${p.locks} ${p.locks === 1 ? "time" : "times"} today`, "amber"]));
     return l;
   }
+  const hour = (h) => (h % 12 || 12) + (h < 12 ? " am" : " pm");
+  const change = (now, was) => { if (!was) return ""; const p = Math.round((now - was) / was * 100); return ` <small class="${p < 0 ? "down" : "up"}">${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p)}%</small>`; };
   function home(o) {
-    const d = o.days || [], t = d[d.length - 1] || {}, week = d.slice(-7).reduce((a, x) => ({ n: a.n + x.orders, c: a.c + x.cents }), { n: 0, c: 0 }), max = Math.max(1, ...d.map((x) => x.orders)), n = needs(o), down = (o.watch || []).filter((w) => w.ok === false);
-    const live = o.restaurants.filter((r) => r.status === "live").length, sel = P.day == null ? null : d[P.day];
-    return `<div class="status ${down.length ? "bad" : ""}"><span class="dot ${down.length ? "red" : "green"}"></span><b>${down.length ? down.map((w) => w.name).join(", ") + (down.length === 1 ? " is down" : " are down") : "Everything is working"}</b><span class="hint">checked ${ago((o.watch[0] || {}).checked)}</span></div>
-      <div class="tiles four">${tile(t.orders || 0, "Orders today", 0, "orders")}${tile(money(t.cents || 0), "Sales today")}${tile(money(week.c), `${week.n} orders in 7 days`)}${tile(live, live === 1 ? "Restaurant open" : "Restaurants open", 0, "restaurants")}</div>
-      ${n.length ? `<h2 class="sub-h">Needs you</h2><ul class="list">${n.map((x) => tap(`data-go="${esc(x[0])}"`, `<b>${esc(x[1])}</b>`, esc(x[2]), `<span class="dot ${x[3]}"></span>`)).join("")}</ul>` : ""}
-      <h2 class="sub-h">Orders, last 30 days</h2>
-      <div class="bars" role="group" aria-label="Orders each day">${d.map((x, i) => `<button type="button" data-day="${i}" class="${P.day === i ? "on" : ""}" aria-label="${esc(date(x.day))}, ${x.orders} orders"><i style="height:${x.orders ? Math.max(6, Math.round(x.orders / max * 100)) : 2}%"></i></button>`).join("")}</div>
-      <p class="hint bar-say">${sel ? `<b>${esc(date(sel.day))}</b>: ${sel.orders} ${sel.orders === 1 ? "order" : "orders"}, ${money(sel.cents)}` : `${esc(date((d[0] || {}).day))} to today. Tap a day to see it.`}</p>
+    const n = needs(o), down = (o.watch || []).filter((w) => w.ok === false), x = P.num, live = o.restaurants.filter((r) => r.status === "live").length;
+    return `<div class="status ${down.length ? "bad" : ""}"><span class="dot ${down.length ? "red" : "green"}"></span><b>${down.length ? down.map((w) => esc(w.name)).join(", ") + (down.length === 1 ? " is down" : " are down") : "Everything is working"}</b><span class="hint">checked ${ago((o.watch[0] || {}).checked)}</span></div>
+      ${n.length ? `<h2 class="sub-h">Needs you</h2><ul class="list">${n.map((y) => tap(`data-go="${esc(y[0])}"`, `<b>${esc(y[1])}</b>`, esc(y[2]), `<span class="dot ${y[3]}"></span>`)).join("")}</ul>` : ""}
+      <div class="seg" style="margin-top:20px">${[[1, "Today"], [7, "7 days"], [30, "30 days"], [90, "90 days"]].map(([k, t]) => `<button class="${P.days === k ? "on" : ""}" data-days="${k}" type="button" aria-pressed="${P.days === k}">${t}</button>`).join("")}</div>
+      ${x ? numbers(x, live) : `<p class="empty">Adding it up…</p>`}
       ${o.settings.real_payments ? "" : `<p class="note">Card payments are in practice mode. No real money moves.</p>`}`;
+  }
+  function numbers(x, live) {
+    const d = x.days || [], v = (y) => P.by === "orders" ? y.orders : y.cents, max = Math.max(1, ...d.map(v)), sel = P.day == null ? null : d[P.day], hm = Math.max(1, ...(x.hours || [])), all = x.orders + x.cancelled;
+    const peak = (x.hours || []).indexOf(Math.max(...(x.hours || [0])));
+    return `<div class="tiles four">${tile(x.orders + change(x.orders, x.before.orders), x.orders === 1 ? "Order" : "Orders", 0, "orders")}${tile(money(x.cents) + change(x.cents, x.before.cents), "Sales")}${tile(x.orders ? money(x.cents / x.orders) : "$0.00", "Average order")}${live == null ? tile(x.customers, `Customers, ${x.returning} came back`) : tile(live, live === 1 ? "Restaurant open" : "Restaurants open", 0, "restaurants")}</div>
+      ${d.length > 1 ? `<div class="bar-head"><h2 class="sub-h">Each day</h2><span><button type="button" data-by="orders" class="${P.by === "orders" ? "on" : ""}" aria-pressed="${P.by === "orders"}">Orders</button><button type="button" data-by="cents" class="${P.by === "cents" ? "on" : ""}" aria-pressed="${P.by === "cents"}">Sales</button></span></div>
+      <div class="bars ${d.length > 40 ? "thin" : ""}" role="group" aria-label="Each day">${d.map((y, i) => `<button type="button" data-day="${i}" class="${P.day === i ? "on" : ""}" aria-label="${esc(date(y.day))}, ${y.orders} orders, ${money(y.cents)}"><i style="height:${v(y) ? Math.max(5, Math.round(v(y) / max * 100)) : 2}%"></i></button>`).join("")}</div>
+      <p class="hint bar-say">${sel ? `<b>${esc(date(sel.day))}</b>: ${sel.orders} ${sel.orders === 1 ? "order" : "orders"}, ${money(sel.cents)}` : `${esc(date(d[0].day))} to today. Tap a day to see it.`}</p>` : ""}
+      <div class="two"><section><h2 class="sub-h">How it went</h2>
+        ${kv("Pickup", x.pickup)}${kv("Delivery", x.delivery)}${kv("Cancelled or refused", x.cancelled + (all ? ` (${Math.round(x.cancelled / all * 100)}%)` : ""))}${kv("Left without paying", x.unpaid)}${kv("Money sent back", money(x.refunds))}${kv("Time to accept, usually", x.accept_s == null ? "No data" : x.accept_s < 90 ? x.accept_s + " seconds" : Math.round(x.accept_s / 60) + " minutes")}${kv("Customers", `${x.customers}, ${x.returning} came back`)}${kv("Rating", x.rating == null ? "None yet" : `${x.rating} of 5, from ${x.rated}`)}</section>
+      <section><h2 class="sub-h">Busiest hours</h2>${x.orders ? `<div class="bars hours" role="img" aria-label="Most orders come around ${hour(peak)}">${x.hours.map((h) => `<span><i style="height:${h ? Math.max(5, Math.round(h / hm * 100)) : 2}%"></i></span>`).join("")}</div><div class="hour-l"><span>12 am</span><span>6 am</span><span>12 pm</span><span>6 pm</span><span>12 am</span></div><p class="hint bar-say">Most orders come around <b>${hour(peak)}</b>.</p>` : `<p class="empty-s">No orders in this time.</p>`}
+        ${(x.dishes || []).length ? `<h2 class="sub-h">Most ordered</h2>${x.dishes.slice(0, 5).map((y) => kv(esc(y.name), y.n)).join("")}` : ""}</section></div>
+      ${live != null && (x.top || []).length ? `<h2 class="sub-h">Restaurants by sales</h2><ul class="list">${x.top.map((y) => tap(`data-go="r:${esc(y.id)}"`, `<b>${esc(y.name)}</b>`, `${y.orders} ${y.orders === 1 ? "order" : "orders"}`, money(y.cents))).join("")}</ul>` : ""}`;
   }
   function orders() {
     const l = P.orders;
@@ -140,17 +157,22 @@
       ${rows(l, (r) => tap(`data-go="r:${esc(r.id)}"`, `<b>${esc(r.name)}</b>`, `${r.orders7} ${r.orders7 === 1 ? "order" : "orders"} this week · last ${ago(r.last)}`, r.asked && !r.approved && r.status === "setup" ? `<span class="badge amber">Wants to open</span>` : badge(ST, r.status)), q ? "None by that name." : "No restaurants yet.")}`;
   }
   async function restSheet(id) {
-    sheet(`<p class="sub">Loading…</p>`); let r; try { r = await rpc("admin_restaurant", { p_id: id }); } catch (e) { return sheet(`<h2>That did not load</h2><p class="sub">${esc(e.message)}</p>`); }
+    sheet(`<p class="sub">Loading…</p>`); let r, ready = [], act = []; try { [r, ready, act] = await Promise.all([rpc("admin_restaurant", { p_id: id }), rpc("admin_ready", { p_id: id }), rpc("admin_activity", { p_rid: id })]); } catch (e) { return sheet(`<h2>That did not load</h2><p class="sub">${esc(e.message)}</p>`); }
     if (!r) return sheet(`<h2>That restaurant was not found</h2>`);
-    const kv = (a, b) => `<div class="kv"><span>${a}</span><span>${b}</span></div>`, tel = (r.phone || "").replace(/[^+0-9]/g, "");
+    const tel = (r.phone || "").replace(/[^+0-9]/g, "");
     sheet(`<h2>${esc(r.name)}</h2><p class="sub">${badge(ST, r.status)}</p>${r.why ? `<div class="note note-err">${esc(r.why)}</div>` : ""}
       <div class="contact">${tel ? `<a class="btn btn-s" href="tel:${esc(tel)}">Call</a>` : ""}${r.owner ? `<a class="btn btn-s" href="mailto:${esc(r.owner)}">Email</a>` : ""}<a class="btn btn-s" href="https://order.plateby.com/?restaurant=${encodeURIComponent(r.slug)}" target="_blank" rel="noopener">See page</a></div>
+      ${(ready || []).some((x) => !x[1]) ? `<h3 class="sub-h">Not done yet</h3><ul class="todo">${ready.filter((x) => !x[1]).map((x) => `<li>${esc(x[0].replace(" connected", ""))}</li>`).join("")}</ul>` : ""}
       <h3 class="sub-h">Last 30 days</h3>${kv("Finished orders", r.money.orders)}${kv("Sales", money(r.money.cents))}${kv("Not accepted in time", r.missed)}${kv("Rating", r.rating == null ? "None yet" : esc(r.rating) + " of 5")}
       <h3 class="sub-h">Set up</h3>${kv("Owner", esc(r.owner || "None"))}${kv("Address", esc(r.address || "None"))}${kv("Bank", badge(BANK, (r.bank || {})[P.ov && P.ov.settings.real_payments ? "live" : "test"] || "none"))}${kv("GST/HST", esc(r.gst || "Not given"))}${kv("Tax", r.tax == null ? "None" : r.tax / 100 + "%")}${kv("Menu", `${r.dishes} dishes, ${r.photos} photos`)}${kv("Takes", [r.pickup && "Pickup", r.delivery && "Delivery"].filter(Boolean).join(" and ") || "Nothing")}${kv("Plan", r.plan ? esc(String(r.plan.status).replace(/_/g, " ")) : "None")}${kv("Joined", esc(date(r.created)))}
       <h3 class="sub-h">Latest orders</h3>${rows(r.orders.slice(0, 8), (x) => line(`<b>${esc(x.n)}</b>`, esc(when(x.at)), `${money(x.cents)}<br>${badge(OS, x.status)}`), "No orders yet.")}
-      <div class="stack" style="margin-top:18px">${!r.approved && r.status === "setup" ? `<button class="btn btn-ok" data-do="approve" type="button">Approve to open</button>` : ""}
+      <h3 class="sub-h">What happened lately</h3>${rows((act || []).slice(0, 8), actRow, "Nothing yet.")}
+      <h3 class="sub-h">Message to this restaurant</h3><textarea id="tellIn" maxlength="300" aria-label="Message to this restaurant" placeholder="They get it on their devices and at the top of their app">${esc(r.note || "")}</textarea><div class="btn-row" style="margin-top:8px"><button class="btn btn-s" id="tellOff" type="button">Take it down</button><button class="btn btn-go" id="tellGo" type="button">Send</button></div>
+      <div class="stack" style="margin-top:22px">${!r.approved && r.status === "setup" ? `<button class="btn btn-ok" data-do="approve" type="button">Approve to open</button>` : ""}
       ${r.pins ? `<button class="btn btn-s" data-do="unlock_pins" type="button">Unlock PINs (${r.pins} wrong today)</button>` : ""}
       ${r.status === "live" ? `<button class="btn btn-danger" data-do="stop" type="button">Stop this page</button>` : ""}${r.status === "locked_out" ? `<button class="btn btn-ok" data-do="start" type="button">Open it again</button>` : ""}</div>`);
+    const tell = async (b, t) => { b.disabled = true; try { await rpc("admin_tell", { p_id: r.id, p_text: t }); toast(t ? "Sent." : "Taken down."); closeSheet(); } catch (e) { b.disabled = false; toast(e.message); } };
+    $("tellGo").onclick = () => { const t = $("tellIn").value.trim(); t ? tell($("tellGo"), t) : toast("Write the message first."); }; $("tellOff").onclick = () => tell($("tellOff"), "");
     document.querySelectorAll("[data-do]").forEach((b) => b.onclick = () => b.dataset.do === "stop" ? stopSheet(r) : doIt(b, b.dataset.do, { id: r.id }, { approve: "Approved. The owner can open now.", unlock_pins: "PINs are unlocked.", start: "The page is open again." }[b.dataset.do]));
   }
   async function doIt(b, what, value, said) { b.disabled = true; try { await set(what, value); closeSheet(); toast(said); load(true); } catch (e) { b.disabled = false; toast(e.message); } }
@@ -159,10 +181,20 @@
       <div class="btn-row" style="margin-top:16px"><button class="btn btn-s" id="whyNo" type="button">Keep open</button><button class="btn btn-danger" id="whyYes" type="button">Stop</button></div>`);
     $("whyNo").onclick = closeSheet; $("whyYes").onclick = () => { const w = $("whyIn").value.trim(); if (w.length < 3) { $("whyErr").innerHTML = `<p class="err">Write a short reason.</p>`; return; } doIt($("whyYes"), "stop", { id: r.id, why: w }, "Stopped."); };
   }
+  const ACTS = { menu_item: "Changed a dish", menu_item_archive: "Removed a dish", content: "Changed settings", config: "Changed ordering settings", stock: "Changed what is sold out", pin_verify_failed: "Wrong PIN", pin_set: "Set a new PIN", payment_succeeded: "Order paid", payment_intent_failed: "Payment failed", refund: "Sent money back", refund_executed: "Refund reached the card", pending_refund_executed: "Refund reached the card", payouts_failed: "Connecting a bank failed", order_not_accepted: "Order not accepted in time", page_opened: "Opened the page", link_changed: "Changed the link", order_change: "Changed an order", bank_connected: "Connected a bank", bank_changed: "Changed the bank", number_blocked: "Blocked a phone number", number_unblocked: "Unblocked a phone number", admin_stop: "You stopped the page", admin_start: "You opened the page again", admin_approve: "You approved it", admin_unlock_pins: "You unlocked the PINs", stripe_event_mode_mismatch: "Payment message from the wrong mode" };
+  const KEYS = { shelf: "details", hours: "hours", holiday_overrides: "days off", logo_url: "logo", colour_theme: "colour", font: "font", name: "name", address: "address", phone: "phone" };
+  const actRow = (a) => line(`<b>${esc(ACTS[a.action] || String(a.action).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()))}</b>${a.order ? " " + esc(a.order) : ""}${a.role ? ", " + esc(a.role) : ""}`, [P.area === "security" && a.name, (a.keys || []).map((k) => KEYS[k] || String(k).replace(/_/g, " ")).join(", "), a.item && String(a.item).replace(/-/g, " ") + (a.on === false ? " is sold out" : a.on === true ? " is back" : ""), a.why, a.who].filter(Boolean).map(esc).join(" · "), esc(when(a.at)));
+  function activity() {
+    const l = P.act;
+    return `<div class="chips-row">${[["all", "All"], ["problems", "Problems"], ["security", "Security"], ["money", "Money"], ["menu", "Menu"]].map(([k, t]) => `<button class="chip-b ${P.kind === k ? "on" : ""}" data-kind="${k}" type="button" aria-pressed="${P.kind === k}">${t}</button>`).join("")}</div>
+      ${l === null ? `<p class="empty">Loading…</p>` : rows(l, actRow, "Nothing here.")}${l && l.length && l.length % 50 === 0 ? `<button class="btn btn-s btn-block" id="actMore" type="button" style="margin-top:12px">Show older</button>` : ""}`;
+  }
   const push = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   function security(o) {
     const dis = o.disputes || [];
-    return `<h1>Security</h1>
+    const tabs = `<h1>Security</h1><div class="seg" style="margin-top:12px">${[["now", "Right now"], ["act", "What happened"]].map(([k, t]) => `<button class="${P.sec === k ? "on" : ""}" data-sec="${k}" type="button" aria-pressed="${P.sec === k}">${t}</button>`).join("")}</div>`;
+    if (P.sec === "act") return tabs + activity();
+    return `${tabs}
       <h2 class="sub-h">Urgent alerts</h2>${P.alerts && o.devices ? `<p class="note note-ok">On for this device. You hear only about urgent things: PlateBy is down, a new admin, many wrong PINs, a changed bank account or a disputed payment.</p>`
         : push() ? `<p class="hint">Free. A message on this device when PlateBy is down, someone becomes an admin, many PINs are wrong, a bank account changes or a payment is disputed.</p><button class="btn btn-go btn-block" id="pbAlerts" type="button" style="margin-top:10px">Turn on alerts here</button>`
         : `<p class="hint">${/iPhone|iPad/.test(navigator.userAgent) ? "First tap Share, then Add to Home Screen. Open Admin from there and turn alerts on." : "This browser cannot show alerts."}</p>`}
@@ -178,7 +210,7 @@
       <p class="hint">Security rules last changed: ${esc(when(o.settings.rules_changed_at) || "not recorded yet").replace(/\.$/, "")}. If nobody was working on PlateBy then, look into it.</p>
       <p class="hint" style="margin-top:8px">Strangers who try the database are refused, and that is kept only in Supabase's own records, not here.</p>`;
   }
-  const LOG = { sign_ups: "New restaurants", approve_first: "Approve first", notice: "Notice", stop: "Stopped", start: "Opened again", approve: "Approved", unlock_pins: "Unlocked PINs" };
+  const LOG = { tell: "Message sent", sign_ups: "New restaurants", approve_first: "Approve first", notice: "Notice", stop: "Stopped", start: "Opened again", approve: "Approved", unlock_pins: "Unlocked PINs" };
   function controls(o) {
     const s = o.settings;
     return `<h1>Controls</h1>${sw("cSign", s.sign_ups, "New restaurants can join", "Off: nobody can create a new restaurant.")}${sw("cApp", s.approve_first, "I approve each restaurant first", "On: a new restaurant opens only after you approve it.")}
@@ -190,7 +222,7 @@
   }
   function nav() {
     let n = $("pbNav"); if (!n) { n = document.createElement("nav"); n.id = "pbNav"; n.className = "pb-nav"; n.setAttribute("aria-label", "Main"); document.body.insertBefore(n, $("root")); }
-    const c = P.ov && !P.gate ? needs(P.ov).length : 0;
+    n.hidden = !P.in; if (!P.in) return; const c = P.ov && !P.gate ? needs(P.ov).length : 0;
     n.innerHTML = AREAS.map(([k, l, i]) => `<button type="button" data-area="${k}" class="${P.area === k ? "on" : ""}" ${P.area === k ? 'aria-current="page"' : ""}>${icon(i)}<span>${l}</span>${k === "home" && c ? `<b>${c}</b>` : ""}</button>`).join("");
     n.querySelectorAll("[data-area]").forEach((b) => b.onclick = () => go(b.dataset.area));
   }
@@ -200,7 +232,7 @@
     if (a === "delivery") return window.DeliveryAdmin.show(); draw(); load();
   }
   function draw() {
-    nav(); if (P.area === "delivery") return;
+    nav(); if (P.area === "delivery" && P.in) return;
     const o = P.ov, body = P.gate ? gateHtml() : !o ? (P.err ? `<div class="note note-err" role="alert">${esc(P.err)}</div><button class="btn btn-s" id="pbAgain" type="button" style="margin-top:12px">Try again</button>` : `<p class="empty">Loading…</p>`)
       : (P.err ? `<div class="note note-err" role="alert">${esc(P.err)} Showing what was there ${ago(P.at)}.</div>` : "") + { home, orders, restaurants, security, controls }[P.area](o);
     $("root").innerHTML = `<div class="wrap pb">${body}<p class="version">PlateBy admin · v${window.ADMIN_VERSION}</p></div>`;
@@ -208,12 +240,15 @@
   }
   function bind() {
     const on = (id, f, ev) => { const e = $(id); if (e) e[ev || "onclick"] = f; }, each = (q, f) => document.querySelectorAll("#root " + q).forEach((b) => b.onclick = () => f(b));
-    each("[data-go]", (b) => go(b.dataset.go)); each("[data-day]", (b) => { P.day = P.day === +b.dataset.day ? null : +b.dataset.day; draw(); });
+    each("[data-go]", (b) => go(b.dataset.go)); each("[data-days]", (b) => { P.days = +b.dataset.days; P.num = null; P.day = null; draw(); load(); }); each("[data-by]", (b) => { P.by = b.dataset.by; draw(); });
+    each("[data-sec]", (b) => { P.sec = b.dataset.sec; P.more = false; draw(); load(); }); each("[data-kind]", (b) => { P.kind = b.dataset.kind; P.act = null; P.more = false; draw(); load(); });
+    on("actMore", async () => { $("actMore").disabled = true; try { P.act = P.act.concat(await rpc("admin_activity", { p_kind: P.kind, p_before: P.act[P.act.length - 1].at })); P.more = true; } catch (e) { toast(e.message); } draw(); });
+    each("[data-day]", (b) => { P.day = P.day === +b.dataset.day ? null : +b.dataset.day; draw(); });
     each("[data-order]", (b) => orderSheet(P.orders[+b.dataset.order])); each("[data-show]", (b) => { P.show = b.dataset.show; P.orders = null; draw(); load(); });
     let t; on("pbFind", (e) => { P.find = e.target.value; clearTimeout(t); t = setTimeout(async () => { try { P.orders = await rpc("admin_orders", { p_find: P.find, p_show: P.show }); } catch (x) { return toast(x.message); } refocus("pbFind"); }, 350); }, "oninput");
     on("rFind", (e) => { P.rfind = e.target.value; refocus("rFind"); }, "oninput");
     on("pbAgain", () => { P.err = ""; draw(); load(true); });
-    on("pbOut", () => { const s = get(SK); put(SK, null); P.ov = null; P.gate = "signin"; P.msg = ""; if (s) fetch(URL_ + "/auth/v1/logout?scope=local", { method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + s.a } }).catch(() => {}); draw(); });
+    on("pbOut", () => { const s = get(SK); put(SK, null); P.ov = null; P.num = null; P.orders = null; P.act = null; P.in = false; P.gate = "signin"; P.msg = ""; if (s) fetch(URL_ + "/auth/v1/logout?scope=local", { method: "POST", headers: { apikey: KEY, Authorization: "Bearer " + s.a } }).catch(() => {}); draw(); });
     on("pbGoogle", () => { location.href = URL_ + "/auth/v1/authorize?provider=google&prompt=select_account&redirect_to=" + encodeURIComponent(location.href.split(/[?#]/)[0]); });
     on("pbEnroll", async () => { $("pbEnroll").disabled = true; P.msg = ""; try { await enroll(); } catch (e) { P.msg = e.message; } draw(); });
     on("pbCopy", async () => { try { await navigator.clipboard.writeText(P.secret.text); toast("Copied."); } catch (e) { toast("Could not copy."); } });
@@ -244,7 +279,7 @@
   }
   if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").then(async () => { const r = await navigator.serviceWorker.ready; P.alerts = Notification.permission === "granted" && !!(await r.pushManager.getSubscription()); }).catch(() => {}); }
 
-  window.PlateByAdmin = { start() { nav(); if (P.area !== "delivery") { draw(); load(); } } };
+  window.PlateByAdmin = { start() { draw(); load(); } };
   setInterval(() => { if (!document.hidden && !P.gate) load(); }, 30000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !P.gate && Date.now() - P.at > 20000) load(); });
 })();
