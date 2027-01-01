@@ -2,7 +2,7 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.8.0";
+const VERSION = "0.8.1";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, colourOf, coBadge, brand } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -305,7 +305,7 @@ const queue = () => ((S.jobs && S.jobs.queue) || []).filter((j) => !saved.some((
 const AT_DOOR = "delivery-driver-at-door";
 const atDoor = (id) => { try { return localStorage.getItem(AT_DOOR) === id; } catch (e) { return S.door === id; } };
 const setDoor = (id) => { S.door = id; try { id ? localStorage.setItem(AT_DOOR, id) : localStorage.removeItem(AT_DOOR); } catch (e) {} };
-const navTo = (lat, lng, addr) => encodeURIComponent(lat != null ? lat + "," + lng : !addr || /nova scotia|\bNS\b/i.test(addr) ? addr || "" : addr + ", Nova Scotia");
+const navTo = (lat, lng, addr) => encodeURIComponent(lat != null ? lat + "," + lng : !addr || /canada/i.test(addr) ? addr || "" : addr + ", Canada");
 const nav = (lat, lng, addr) => `https://www.google.com/maps/dir/?api=1&destination=${navTo(lat, lng, addr)}&travelmode=driving`;
 /* iPhone: the web link can leave the Google Maps app stuck on "Loading…", so ask the app for driving directions directly.
    If the app does not open (not installed), the next tap uses the web link. */
@@ -652,14 +652,14 @@ function placeOf(text) {
   return p.at ? p : null;
 }
 async function findPlace(text) {
-  const fsa = fsaOf(text), mid = await areaMid(fsa), near = mid || [-63.6, 44.65];
+  const fsa = fsaOf(text), mid = await areaMid(fsa), near = mid;
   const parts = text.split(",").map((x) => x.trim()).filter(Boolean), first = parts[0] || "", num = (first.match(/^(\d+)[a-z]?\s+/i) || [])[1] || "";
-  const street = plain(first.replace(/^\d+[a-z]?\s+/i, "")), q = parts.filter((x) => !fsaOf(x)).join(", ") + (/nova scotia|\bNS\b/i.test(text) ? "" : ", Nova Scotia");
+  const street = plain(first.replace(/^\d+[a-z]?\s+/i, "")), q = parts.filter((x) => !fsaOf(x)).join(", ") + (/canada/i.test(text) ? "" : ", Canada");
   if (fsaOf(first)) return mid && { at: mid, exact: false };   // only a postal area is known
-  const d = await getJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10&lang=en&lat=${near[1]}&lon=${near[0]}&bbox=-66.5,43.3,-59.6,47.1`);
+  const d = await getJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=10&lang=en${near ? `&lat=${near[1]}&lon=${near[0]}` : ""}&bbox=-141,42,-52,72`);
   const hits = ((d && d.features) || []).map((f) => { const p = f.properties || {}, at = f.geometry.coordinates;
-    return { at, house: !!num && p.housenumber === num, same: plain(p.street || p.name) === street, away: metres(near, at) }; })
-    .filter((h) => h.same && (!mid || h.away < 12000)).sort((a, b) => b.house - a.house || a.away - b.away);   // the same street name exists in many towns
+    return { at, house: !!num && p.housenumber === num, same: plain(p.street || p.name) === street, away: near ? metres(near, at) : 0 }; })
+    .filter((h, i, all) => h.same && (mid ? h.away < 12000 : all.filter((x) => x.same).every((x) => metres(x.at, h.at) < 12000))).sort((a, b) => b.house - a.house || a.away - b.away);   // the same street name exists in many towns
   if (hits[0]) return { at: hits[0].at, exact: hits[0].house };
   return mid && { at: mid, exact: false };
 }
