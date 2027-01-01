@@ -48,3 +48,4 @@ h2.sub-h { margin-top: 28px; font-size: 1.0625rem; }
 .totp { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 18px; } .totp img { background: #fff; padding: 8px; border-radius: 12px; } .totp > div { flex: 1; min-width: 200px; } .totp .gap { margin: 10px 0 6px; }
 @media (max-width: 700px) { .pb-nav { gap: 0; padding: 4px; } .pb-nav button { position: relative; flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; min-height: 52px; padding: 4px 0; font-size: .6875rem; } .pb-nav b { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 17px; padding: 0 4px; font-size: .6875rem; line-height: 17px; } }
 .pb input[type="search"], .pb #pbDigits { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--text-3); border-radius: var(--r); background: var(--bg); }
+.steps { display: grid; gap: 10px; margin: 16px 0 0 20px; }
