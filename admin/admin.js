@@ -1,6 +1,6 @@
 /* Delivery admin — Noor approves, rejects and suspends delivery companies. */
 "use strict";
-const VERSION = "0.8.1";
+const VERSION = "0.9.0"; window.ADMIN_VERSION = VERSION;
 const D = window.Delivery, { esc, money, day, icon, toast, sheet, closeSheet, authHtml, bindAuth, phoneTxt, plural } = window.DUI;
 const S = { authMode: "signin", error: "", notice: "", tab: "overview", ov: null, ovError: "", list: null, loadError: "", notAdmin: false, busy: "" };
 const $ = (id) => document.getElementById(id);
@@ -10,6 +10,7 @@ const STATUS = { pending: ["Waiting for you", "amber"], approved: ["Approved", "
 
 const missing = (e) => /could not find|does not exist|schema cache/i.test(e.message);
 async function load() {
+  if (window.PB_AREA && window.PB_AREA() !== "delivery") return;
   try { S.list = await D.rpc("admin_list_companies", { p_status: null }); S.loadError = ""; S.notAdmin = false; }
   catch (e) { if (/cannot do that|not allowed|admin/i.test(e.message)) S.notAdmin = true; else S.loadError = e.message; }
   if (!S.notAdmin && S.tab === "overview") {
@@ -114,6 +115,7 @@ function companyHtml(c) {
     </div></article>`;
 }
 function render() {
+  if (window.PB_AREA && window.PB_AREA() !== "delivery") return; /* the PlateBy part is on screen */
   const r = $("root");
   if (!D.signedIn()) { r.innerHTML = authHtml("Delivery admin", "For the platform owner only.", S.authMode, S.error, S.notice); bindAuth(S, render, () => { S.list = null; load(); }); return; }
   if (S.notAdmin) {
@@ -192,4 +194,7 @@ async function setStatus(id, status, reason) {
 const link = D.takeLinkSession();
 if (link && link.type === "recovery") window.DUI.recoveryScreen($("root"), () => { render(); load(); });
 else { render(); if (D.signedIn()) load(); }
+window.DeliveryAdmin = { show() { render(); if (D.signedIn()) load(); } };
+/* Coming back from the delivery sign-in: stay on Delivery. */
+if (window.PlateByAdmin) window.PlateByAdmin.start();
 setInterval(() => { if (D.signedIn() && !S.notAdmin && !document.getElementById("sheetBg")) load(); }, 30000);

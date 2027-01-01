@@ -2,7 +2,7 @@
    drive, at the customer, photo, delivered. One big button each. The customer's phone number
    never reaches this app. Look and rules: delivery-platform/mockups/driver. */
 "use strict";
-const VERSION = "0.8.1";
+const VERSION = "0.9.0";
 const D = window.Delivery, { esc, money, clock, day, minsFrom, icon, toast, sheet, closeSheet, sheetOpen, authHtml, bindAuth, colourOf, coBadge, brand } = window.DUI;
 const $ = (id) => document.getElementById(id);
 const S = { authMode: "signin", error: "", notice: "", me: null, notDriver: false, jobs: null, money: null,
@@ -989,10 +989,12 @@ function bind() {
 }
 /* "I'm here" or "Finish" far from the place: ask once before it counts. Returns true when it asked. */
 const farOk = {};
+function farFrom(to) {
+  const p = S.pos; if (!p || !to || to.lat == null || to.lng == null || (p.acc || 0) > 500) return 0;
+  const m = metres([p.lng, p.lat], [Number(to.lng), Number(to.lat)]); return m < 400 ? 0 : m;
+}
 function farSheet(j, to, go) {
-  to = to || {}; const p = S.pos, k = j.id + ":" + j.status;
-  if (!p || to.lat == null || to.lng == null || farOk[k] || (p.acc || 0) > 500) return false;
-  const m = metres([p.lng, p.lat], [Number(to.lng), Number(to.lat)]); if (m < 400) return false;
+  const k = j.id + ":" + j.status, m = farFrom(to); if (!m || farOk[k]) return false;
   sheet(`<h2>You are ${distTxt(m)} away</h2><p class="sub">Go on only if the map is wrong.</p>
     <button class="btn btn-go btn-block gap-top" id="farNo" type="button">Not there yet</button><button class="btn btn-s btn-block gap-top" id="farYes" type="button">I am there</button>`);
   $("farNo").onclick = closeSheet; $("farYes").onclick = () => { farOk[k] = true; closeSheet(); go(); };
@@ -1003,6 +1005,8 @@ async function finish() {
   const f = S.flow, j = f.job; if (!f || f.saving || S.busy) return;
   f.note = $("noteIn").value.trim();
   if (f.kind === "door" && !f.file && f.note.length < 3) { f.error = "Take a photo at the door, or write a note."; return render(); }
+  /* Far from the address: the restaurant and the customer need to know why (Noor, Jan 1). */
+  const away = farFrom(j.dropoff); if (away && !f.file && f.note.length < 3) { f.error = `You are ${distTxt(away)} from the address. Take a photo, or write why you are finishing here.`; return render(); }
   if (farSheet(j, j.dropoff, finish)) return;
   const at = new Date().toISOString(); f.saving = true; f.error = ""; S.busy = "1"; render();
   let blob = null, x = null;

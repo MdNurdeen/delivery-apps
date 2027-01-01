@@ -26,3 +26,25 @@
 .job-tap { width: 100%; background: none; border: 0; border-bottom: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; min-height: 52px; padding: 8px 4px; border-radius: 8px; }
 .job-tap:hover { background: var(--wash, rgba(0,0,0,.04)); }
 .job-tap:focus-visible { outline: 2px solid var(--go, #1a5cff); outline-offset: 2px; }
+
+/* PlateBy control room */
+.pb-nav { position: sticky; top: 0; z-index: 20; display: flex; gap: 4px; overflow-x: auto; padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--line); scrollbar-width: none; }
+.pb-nav::-webkit-scrollbar { display: none; }
+.pb-nav button { display: inline-flex; align-items: center; gap: 8px; flex: none; min-height: 44px; padding: 0 12px; border-radius: 10px; font-weight: 600; color: var(--text-2); }
+.pb-nav button.on { background: var(--card-2); color: var(--text); }
+.pb-nav b { min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--red); color: #fff; font-size: .8125rem; line-height: 20px; text-align: center; }
+.pb input[type="search"] { width: 100%; }
+.status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 14px 16px; border-radius: 14px; background: var(--green-wash); color: var(--green-text); }
+.status.bad { background: var(--red-wash); color: var(--red-text); } .status .hint { color: inherit; margin-left: auto; }
+.dot { display: inline-block; }
+button.tile { text-align: left; } button.tile:hover { background: var(--card-2); }
+.tiles.four { margin-top: 12px; } @media (min-width: 760px) { .tiles.four { grid-template-columns: repeat(4, 1fr); } .wrap.pb { max-width: 860px; } .pb-nav { justify-content: center; } }
+h2.sub-h { margin-top: 28px; font-size: 1.0625rem; }
+.bars { display: flex; align-items: flex-end; gap: 2px; height: 120px; }
+.bars button { flex: 1; height: 100%; display: flex; align-items: flex-end; border-radius: 4px; } .bars i { display: block; width: 100%; border-radius: 3px 3px 0 0; background: var(--text-3); }
+.bars button:hover i, .bars button.on i { background: var(--amber); }
+.bar-say { margin-top: 8px; font-variant-numeric: tabular-nums; } .empty-s { padding: 12px 0; color: var(--text-2); }
+.pb .kv > span:first-child, .sheet .kv > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.totp { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 18px; } .totp img { background: #fff; padding: 8px; border-radius: 12px; } .totp > div { flex: 1; min-width: 200px; } .totp .gap { margin: 10px 0 6px; }
+@media (max-width: 700px) { .pb-nav { gap: 0; padding: 4px; } .pb-nav button { position: relative; flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; min-height: 52px; padding: 4px 0; font-size: .6875rem; } .pb-nav b { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 17px; padding: 0 4px; font-size: .6875rem; line-height: 17px; } }
+.pb input[type="search"], .pb #pbDigits { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--text-3); border-radius: var(--r); background: var(--bg); }
